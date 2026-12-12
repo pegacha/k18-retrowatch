@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,6 +59,10 @@ class WatchConnection(
 
     @Volatile
     private var pendingOperation: CompletableDeferred<ByteArray?>? = null
+
+    /** Failed connection attempts in a row; sets how long to wait before the next one. */
+    @Volatile
+    private var failedAttempts = 0
 
     /**
      * Connects with autoConnect, so Android reconnects by itself whenever the watch comes back
@@ -168,6 +173,16 @@ class WatchConnection(
         }
     }
 
+    private fun reconnectAfterBackoff(gatt: BluetoothGatt) {
+        val waitMs = minOf(FIRST_RETRY_DELAY_MS shl minOf(failedAttempts, 5), MAX_RETRY_DELAY_MS)
+        failedAttempts++
+        Log.i(TAG, "Reconnecting in $waitMs ms")
+        scope.launch {
+            delay(waitMs)
+            if (this@WatchConnection.gatt === gatt) gatt.connect()
+        }
+    }
+
     private val gattCallback = object : BluetoothGattCallback() {
 
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -179,10 +194,11 @@ class WatchConnection(
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     finishOperation(null)
-                    if (this@WatchConnection.gatt != null) {
-                        // Still wanted: wait for Android's autoConnect to bring it back.
+                    if (this@WatchConnection.gatt === gatt) {
+                        // Still wanted: reconnect, waiting longer after each failure so a
+                        // connection that keeps dropping straight away doesn't spin.
                         _state.value = ConnectionState.CONNECTING
-                        gatt.connect()
+                        reconnectAfterBackoff(gatt)
                     }
                 }
             }
@@ -196,6 +212,7 @@ class WatchConnection(
             }
             scope.launch {
                 if (enableNotifications(gatt)) {
+                    failedAttempts = 0
                     _state.value = ConnectionState.READY
                 } else {
                     Log.w(TAG, "Could not enable notifications; is this a K18 watch?")
@@ -263,5 +280,7 @@ class WatchConnection(
     private companion object {
         const val TAG = "WatchConnection"
         const val OPERATION_TIMEOUT_MS = 5_000L
+        const val FIRST_RETRY_DELAY_MS = 1_000L
+        const val MAX_RETRY_DELAY_MS = 30_000L
     }
 }

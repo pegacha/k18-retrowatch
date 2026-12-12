@@ -8,6 +8,7 @@ enum class Opcode(val code: Int) {
     BUTTON_EVENT(0x06),
     DEVICE_INFO(0x0C),
     NOTIFICATION(0x12),
+    WEATHER(0x1D),
     DEVICE_NAME(0x2C),
     MUSIC_CONTROL(0x33);
 

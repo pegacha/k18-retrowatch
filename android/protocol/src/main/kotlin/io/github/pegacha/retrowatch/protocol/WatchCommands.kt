@@ -7,6 +7,11 @@ object WatchCommands {
     const val PACKET_SIZE = 20
     private const val CHUNK_PAYLOAD_SIZE = 16
     private const val MAX_NOTIFICATION_BYTES = 255
+    private const val MAX_CITY_BYTES = 17
+    private const val MAX_FORECAST_DAYS = 3
+    private const val WEATHER_CITY = 0
+    private const val WEATHER_NOW = 1
+    private const val WEATHER_FORECAST = 2
 
     fun requestDeviceInfo(): ByteArray = packet(Opcode.DEVICE_INFO)
 
@@ -42,6 +47,56 @@ object WatchCommands {
         }
 
         return listOf(header) + splitLongCommand(contentCommand)
+    }
+
+    /**
+     * The three weather packets, in the order the vendor app sends them: city, now, forecast.
+     * Byte 1 is always 0 and byte 2 says which part follows.
+     */
+    fun weather(report: WeatherReport): List<ByteArray> = listOf(
+        weatherCity(report.city),
+        packet(
+            Opcode.WEATHER, 0, WEATHER_NOW,
+            encodeTemperature(report.temperatureCelsius),
+            report.condition.code,
+            humidityComfortLevel(report.humidityPercent),
+            encodeTemperature(report.today.lowCelsius),
+            encodeTemperature(report.today.highCelsius),
+            report.humidityPercent,
+        ),
+        packet(Opcode.WEATHER, 0, WEATHER_FORECAST, *forecastPayload(report.nextDays)),
+    )
+
+    /** City name as UTF-16 big-endian with a byte-order mark, cut to 17 bytes like the vendor app. */
+    private fun weatherCity(city: String): ByteArray {
+        val name = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + city.toByteArray(Charsets.UTF_16BE)
+        val payload = name.copyOf(minOf(name.size, MAX_CITY_BYTES)).map { it.toInt() and 0xFF }
+        return packet(Opcode.WEATHER, 0, WEATHER_CITY, *payload.toIntArray())
+    }
+
+    /** 5 bytes per day: month, day, icon, low, high. */
+    private fun forecastPayload(days: List<DayForecast>): IntArray =
+        days.take(MAX_FORECAST_DAYS).flatMap { day ->
+            listOf(
+                day.date.monthValue,
+                day.date.dayOfMonth,
+                day.condition.code,
+                encodeTemperature(day.lowCelsius),
+                encodeTemperature(day.highCelsius),
+            )
+        }.toIntArray()
+
+    /** Sign and magnitude: below zero sets bit 7, so -5 °C is 0x85. */
+    fun encodeTemperature(celsius: Int): Int =
+        if (celsius < 0) 0x80 or minOf(-celsius, 0x7F) else minOf(celsius, 0x7F)
+
+    /** 0 = comfortable (45-65 %) up to 4 = extreme. The vendor app calls this "air quality". */
+    fun humidityComfortLevel(humidityPercent: Int): Int = when {
+        humidityPercent in 46..64 -> 0
+        humidityPercent < 10 || humidityPercent > 95 -> 4
+        humidityPercent < 20 || humidityPercent > 90 -> 3
+        humidityPercent < 25 || humidityPercent > 85 -> 2
+        else -> 1
     }
 
     /** A zero-padded packet: the opcode, then each payload value as one byte. */

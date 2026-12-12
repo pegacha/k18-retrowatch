@@ -10,6 +10,7 @@ import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.service.WatchService
 import io.github.pegacha.retrowatch.watch.WatchStatus
+import io.github.pegacha.retrowatch.weather.WeatherState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class PermissionState(
     val allGranted: Boolean = false,
     val notificationAccess: Boolean = false,
+    val location: Boolean = false,
 )
 
 data class ScanState(
@@ -33,10 +35,12 @@ data class ScanState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val watchManager = (application as RetroWatchApplication).watchManager
+    private val weatherUpdater = (application as RetroWatchApplication).weatherUpdater
     private val scanner = WatchScanner(application)
     private var scanJob: Job? = null
 
     val watchStatus: StateFlow<WatchStatus> = watchManager.status
+    val weather: StateFlow<WeatherState> = weatherUpdater.state
 
     private val _permissions = MutableStateFlow(PermissionState())
     val permissions: StateFlow<PermissionState> = _permissions.asStateFlow()
@@ -50,11 +54,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _permissions.value = PermissionState(
             allGranted = Permissions.hasAll(context),
             notificationAccess = Permissions.hasNotificationAccess(context),
+            location = Permissions.hasLocation(context),
         )
         if (_permissions.value.allGranted && watchStatus.value.savedAddress != null) {
             WatchService.start(context)
         }
+        if (_permissions.value.location) {
+            weatherUpdater.onAppOpened()
+        }
     }
+
+    fun sendWeatherNow() = weatherUpdater.sendNow()
 
     fun startScan() {
         scanJob?.cancel()

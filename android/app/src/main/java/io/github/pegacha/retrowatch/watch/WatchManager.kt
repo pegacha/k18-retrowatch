@@ -9,6 +9,7 @@ import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.protocol.ReplyParser
 import io.github.pegacha.retrowatch.protocol.WatchCommands
 import io.github.pegacha.retrowatch.protocol.WatchReply
+import io.github.pegacha.retrowatch.protocol.WeatherReport
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +95,8 @@ class WatchManager(
 
     fun sendNotification(type: NotificationType, text: String) =
         send(WatchCommands.notification(type, text))
+
+    fun sendWeather(report: WeatherReport) = send(WatchCommands.weather(report))
 
     private fun send(packets: List<ByteArray>) {
         if (connection.state.value != ConnectionState.READY) {

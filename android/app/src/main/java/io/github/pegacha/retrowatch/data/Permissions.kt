@@ -29,9 +29,14 @@ object Permissions {
 
     val all: Array<String> = bluetooth + postNotifications
 
+    /** Optional: only the weather needs it, so the weather card asks for it on its own. */
+    val location: Array<String> = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+
     fun hasBluetooth(context: Context): Boolean = bluetooth.all { isGranted(context, it) }
 
     fun hasAll(context: Context): Boolean = all.all { isGranted(context, it) }
+
+    fun hasLocation(context: Context): Boolean = location.all { isGranted(context, it) }
 
     /** Notification access is granted in system settings, not through a runtime prompt. */
     fun hasNotificationAccess(context: Context): Boolean {

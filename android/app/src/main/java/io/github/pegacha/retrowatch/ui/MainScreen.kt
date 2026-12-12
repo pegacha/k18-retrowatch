@@ -33,7 +33,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.data.Permissions
+import io.github.pegacha.retrowatch.protocol.WeatherCondition
 import io.github.pegacha.retrowatch.watch.WatchStatus
+import io.github.pegacha.retrowatch.weather.WeatherState
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,6 +44,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val scan by viewModel.scan.collectAsStateWithLifecycle()
+    val weather by viewModel.weather.collectAsStateWithLifecycle()
 
     Scaffold(topBar = { TopAppBar(title = { Text("RetroWatch") }) }) { padding ->
         Column(
@@ -68,6 +71,13 @@ fun MainScreen(viewModel: MainViewModel) {
                         onSyncTime = viewModel::syncTime,
                         onFindWatch = viewModel::findWatch,
                         onTestNotification = viewModel::sendTestNotification,
+                    )
+                    WeatherCard(
+                        weather = weather,
+                        locationGranted = permissions.location,
+                        connected = status.connection == ConnectionState.READY,
+                        onLocationGranted = viewModel::onResume,
+                        onSendNow = viewModel::sendWeatherNow,
                     )
                     NotificationAccessCard(granted = permissions.notificationAccess)
                     TextButton(onClick = viewModel::forgetWatch) { Text("Forget this watch") }
@@ -150,6 +160,40 @@ private fun ActionsCard(
         OutlinedButton(onClick = onTestNotification, enabled = enabled) { Text("Send test notification") }
     }
 }
+
+@Composable
+private fun WeatherCard(
+    weather: WeatherState,
+    locationGranted: Boolean,
+    connected: Boolean,
+    onLocationGranted: () -> Unit,
+    onSendNow: () -> Unit,
+) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        onLocationGranted()
+    }
+    val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+    SectionCard(title = "Weather") {
+        if (!locationGranted) {
+            Text("Allow approximate location so RetroWatch can send the forecast for where you are. It is updated every hour while the watch is connected.")
+            Button(onClick = { launcher.launch(Permissions.location) }) { Text("Allow location") }
+            return@SectionCard
+        }
+
+        val report = weather.lastReport
+        InfoRow("Place", weather.place?.city?.ifEmpty { "Unknown town" } ?: "Finding…")
+        InfoRow("Now", report?.let { "${it.temperatureCelsius}° ${conditionLabel(it.condition)}, ${it.humidityPercent}% humidity" } ?: "-")
+        InfoRow("Today", report?.let { "${it.today.lowCelsius}° to ${it.today.highCelsius}°" } ?: "-")
+        InfoRow("Sent to watch", weather.lastSent?.format(timeFormat) ?: "-")
+        weather.error?.let { Text("Last update failed: $it", color = MaterialTheme.colorScheme.error) }
+        OutlinedButton(onClick = onSendNow, enabled = connected) { Text("Send weather now") }
+        weather.creditLine?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+private fun conditionLabel(condition: WeatherCondition): String =
+    condition.name.lowercase().replace('_', ' ')
 
 @Composable
 private fun NotificationAccessCard(granted: Boolean) {

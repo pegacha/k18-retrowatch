@@ -3,6 +3,7 @@ package io.github.pegacha.retrowatch
 import android.app.Application
 import io.github.pegacha.retrowatch.data.WatchPreferences
 import io.github.pegacha.retrowatch.watch.WatchManager
+import io.github.pegacha.retrowatch.weather.WeatherUpdater
 
 /**
  * Holds the app-wide objects. Activities and services reach them through
@@ -16,9 +17,13 @@ class RetroWatchApplication : Application() {
     lateinit var watchManager: WatchManager
         private set
 
+    lateinit var weatherUpdater: WeatherUpdater
+        private set
+
     override fun onCreate() {
         super.onCreate()
         preferences = WatchPreferences(this)
         watchManager = WatchManager(this, preferences)
+        weatherUpdater = WeatherUpdater(this, preferences, watchManager)
     }
 }

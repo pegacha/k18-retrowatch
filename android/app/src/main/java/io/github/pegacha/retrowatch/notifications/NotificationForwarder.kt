@@ -6,6 +6,7 @@ import android.service.notification.StatusBarNotification
 import android.provider.Telephony
 import io.github.pegacha.retrowatch.RetroWatchApplication
 import io.github.pegacha.retrowatch.protocol.NotificationType
+import io.github.pegacha.retrowatch.protocol.WatchText
 
 /**
  * Receives the phone's notifications (once the user grants notification access in
@@ -39,13 +40,13 @@ class NotificationForwarder : NotificationListenerService() {
             !isGroupSummary
     }
 
-    /** "Title: text", which is what the watch shows on its screen. */
+    /** "Title: text", which is what the watch shows on its screen. Emoji are removed (no font for them). */
     private fun formatText(notification: Notification): String? {
         val extras = notification.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)
+            ?.let { WatchText.removeEmoji(it.toString()) }
         val body = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))
-            ?.toString()
-            ?.trim()
+            ?.let { WatchText.removeEmoji(it.toString()) }
 
         return when {
             title.isNullOrEmpty() && body.isNullOrEmpty() -> null
