@@ -7,6 +7,7 @@ import io.github.pegacha.retrowatch.RetroWatchApplication
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.ble.WatchScanner
 import io.github.pegacha.retrowatch.data.Permissions
+import io.github.pegacha.retrowatch.health.HealthConnectState
 import io.github.pegacha.retrowatch.history.HistoryState
 import io.github.pegacha.retrowatch.notifications.NotificationApp
 import io.github.pegacha.retrowatch.protocol.MeasureKind
@@ -48,6 +49,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsSync = (application as RetroWatchApplication).settingsSync
     private val liveMeasurement = (application as RetroWatchApplication).liveMeasurement
     private val notificationApps = (application as RetroWatchApplication).notificationApps
+    private val healthConnectExport = (application as RetroWatchApplication).healthConnectExport
     private val scanner = WatchScanner(application)
     private var scanJob: Job? = null
 
@@ -58,6 +60,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val watchSettings: StateFlow<WatchSettings> = settingsSync.settings
     val measurement: StateFlow<MeasurementState> = liveMeasurement.state
     val notificationAppList: StateFlow<List<NotificationApp>> = notificationApps.apps
+    val healthConnect: StateFlow<HealthConnectState> = healthConnectExport.state
 
     private val _permissions = MutableStateFlow(PermissionState())
     val permissions: StateFlow<PermissionState> = _permissions.asStateFlow()
@@ -74,6 +77,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             location = Permissions.hasLocation(context),
             installUpdates = Permissions.canInstallUpdates(context),
         )
+        healthConnectExport.refresh()
         if (_permissions.value.allGranted && watchStatus.value.savedAddress != null) {
             WatchService.start(context)
         }

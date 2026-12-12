@@ -2,6 +2,7 @@ package io.github.pegacha.retrowatch
 
 import android.app.Application
 import io.github.pegacha.retrowatch.data.WatchPreferences
+import io.github.pegacha.retrowatch.health.HealthConnectExport
 import io.github.pegacha.retrowatch.history.HistoryStore
 import io.github.pegacha.retrowatch.history.HistorySync
 import io.github.pegacha.retrowatch.notifications.NotificationApps
@@ -44,6 +45,9 @@ class RetroWatchApplication : Application() {
     lateinit var notificationApps: NotificationApps
         private set
 
+    lateinit var healthConnectExport: HealthConnectExport
+        private set
+
     private lateinit var sleepAsAndroidAlarm: SleepAsAndroidAlarm
 
     private lateinit var watchEventHandler: WatchEventHandler
@@ -54,7 +58,9 @@ class RetroWatchApplication : Application() {
         watchManager = WatchManager(this, preferences)
         weatherUpdater = WeatherUpdater(this, preferences, watchManager)
         appUpdater = AppUpdater(this)
-        historySync = HistorySync(watchManager, HistoryStore(this))
+        val historyStore = HistoryStore(this)
+        historySync = HistorySync(watchManager, historyStore)
+        healthConnectExport = HealthConnectExport(this, historyStore, historySync.state)
         settingsSync = WatchSettingsSync(watchManager, WatchSettingsStore(this))
         liveMeasurement = LiveMeasurement(watchManager)
         notificationApps = NotificationApps(this)

@@ -34,6 +34,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.data.Permissions
+import androidx.health.connect.client.PermissionController
+import io.github.pegacha.retrowatch.health.HealthConnectExport
+import io.github.pegacha.retrowatch.health.HealthConnectState
 import io.github.pegacha.retrowatch.history.HistoryState
 import io.github.pegacha.retrowatch.protocol.MeasureKind
 import io.github.pegacha.retrowatch.protocol.WeatherCondition
@@ -53,6 +56,7 @@ fun MainScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onOpenNotif
     val updates by viewModel.updates.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val measurement by viewModel.measurement.collectAsStateWithLifecycle()
+    val healthConnect by viewModel.healthConnect.collectAsStateWithLifecycle()
 
     Scaffold(topBar = { TopAppBar(title = { Text("RetroWatch") }) }) { padding ->
         Column(
@@ -90,6 +94,7 @@ fun MainScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onOpenNotif
                         connected = status.connection == ConnectionState.READY,
                         onSync = viewModel::syncHistory,
                     )
+                    HealthConnectCard(healthConnect = healthConnect, onPermissionsChanged = viewModel::onResume)
                     ActionsCard(
                         enabled = status.connection == ConnectionState.READY,
                         onSyncTime = viewModel::syncTime,
@@ -252,6 +257,29 @@ private fun WeekCard(history: HistoryState, connected: Boolean, onSync: () -> Un
 }
 
 private fun hoursAndMinutes(minutes: Int): String = "%dh %02dm".format(minutes / 60, minutes % 60)
+
+@Composable
+private fun HealthConnectCard(healthConnect: HealthConnectState, onPermissionsChanged: () -> Unit) {
+    val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+    val requestPermissions = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract(),
+    ) { onPermissionsChanged() }
+
+    SectionCard(title = "Health Connect") {
+        when {
+            !healthConnect.available -> Text("Health Connect isn't available on this phone.")
+            !healthConnect.permitted -> {
+                Text("Copy steps, sleep, heart rate, blood pressure and SpO₂ to Health Connect, for other health apps.")
+                Button(onClick = { requestPermissions.launch(HealthConnectExport.PERMISSIONS) }) { Text("Connect") }
+            }
+            else -> {
+                Text("On. Watch data is copied after every sync.")
+                InfoRow("Last copied", healthConnect.lastExport?.format(timeFormat) ?: "-")
+            }
+        }
+        healthConnect.error?.let { Text("Last copy failed: $it", style = MaterialTheme.typography.bodySmall) }
+    }
+}
 
 @Composable
 private fun ActionsCard(

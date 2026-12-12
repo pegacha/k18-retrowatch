@@ -20,6 +20,18 @@ data class HealthReading(
     val bloodOxygen: Int,
 )
 
+/** One stored 15-minute slot, as the watch reported it. */
+data class StoredSlot(
+    val start: LocalDateTime,
+    val steps: Int,
+    val distance: Int,
+    val calories: Int,
+    val heartRate: Int,
+    val systolic: Int,
+    val diastolic: Int,
+    val bloodOxygen: Int,
+)
+
 data class SleepSummary(
     val start: LocalDateTime,
     val end: LocalDateTime,
@@ -111,11 +123,37 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
         HealthReading(LocalDateTime.parse(cursor.getString(0)), cursor.getInt(1), cursor.getInt(2), cursor.getInt(3), cursor.getInt(4))
     }
 
-    /** The night that ended on the morning of [morning]: sleep recorded from 18:00 the day before to 14:00. */
-    fun sleepEndingOn(morning: LocalDate): SleepSummary? {
+    /** Slots starting at or after [from], oldest first. */
+    fun slotsSince(from: LocalDateTime): List<StoredSlot> = readableDatabase.rawQuery(
+        """
+        SELECT slot_start, steps, distance, calories, heart_rate, systolic, diastolic, blood_oxygen
+        FROM slots WHERE slot_start >= ? ORDER BY slot_start
+        """.trimIndent(),
+        arrayOf(from.toString()),
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                add(
+                    StoredSlot(
+                        start = LocalDateTime.parse(cursor.getString(0)),
+                        steps = cursor.getInt(1),
+                        distance = cursor.getInt(2),
+                        calories = cursor.getInt(3),
+                        heartRate = cursor.getInt(4),
+                        systolic = cursor.getInt(5),
+                        diastolic = cursor.getInt(6),
+                        bloodOxygen = cursor.getInt(7),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Sleep recorded during the night before [morning] (18:00 the day before to 14:00), minute by minute. */
+    fun sleepMinutesOfNight(morning: LocalDate): List<Pair<LocalDateTime, SleepState>> {
         val windowStart = morning.minusDays(1).atTime(18, 0)
         val windowEnd = morning.atTime(14, 0)
-        val minutes = readableDatabase.rawQuery(
+        return readableDatabase.rawQuery(
             "SELECT slot_start, sleep FROM slots WHERE slot_start >= ? AND slot_start < ? AND sleep != '' ORDER BY slot_start",
             arrayOf(windowStart.toString(), windowEnd.toString()),
         ).use { cursor ->
@@ -128,6 +166,11 @@ class HistoryStore(context: Context) : SQLiteOpenHelper(context, "history.db", n
                 }
             }
         }
+    }
+
+    /** The night that ended on the morning of [morning]. */
+    fun sleepEndingOn(morning: LocalDate): SleepSummary? {
+        val minutes = sleepMinutesOfNight(morning)
         if (minutes.isEmpty()) return null
 
         val counts = minutes.groupingBy { it.second }.eachCount()
