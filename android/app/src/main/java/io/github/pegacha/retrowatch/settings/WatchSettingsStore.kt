@@ -44,6 +44,7 @@ class WatchSettingsStore(context: Context) {
             put("weightKg", settings.profile.weightKg)
             put("stepGoal", settings.profile.stepGoal)
         })
+        put("followSleepAsAndroid", settings.followSleepAsAndroid)
         put("alarms", JSONArray(settings.alarms.map { alarm ->
             JSONObject().apply {
                 put("enabled", alarm.enabled)
@@ -70,6 +71,7 @@ class WatchSettingsStore(context: Context) {
                 days = sedentary.getJSONArray("days").toDays(),
             ),
             disconnectAlert = json.getBoolean("disconnectAlert"),
+            followSleepAsAndroid = json.optBoolean("followSleepAsAndroid", true),
             profile = UserProfile(
                 age = profile.getInt("age"),
                 isMale = profile.getBoolean("isMale"),

@@ -80,7 +80,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             DisplaySection(draft) { draft = it }
-            AlarmsSection(draft.alarms) { alarms -> draft = draft.copy(alarms = alarms) }
+            AlarmsSection(draft) { draft = it }
             RemindersSection(draft) { draft = it }
             ProfileSection(draft) { draft = it }
 
@@ -121,11 +121,22 @@ private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) ->
 }
 
 @Composable
-private fun AlarmsSection(alarms: List<Alarm>, onChange: (List<Alarm>) -> Unit) {
+private fun AlarmsSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     SettingsCard("Alarms") {
-        alarms.forEach { alarm ->
-            AlarmEditor(alarm) { changed -> onChange(alarms.map { if (it.slot == changed.slot) changed else it }) }
+        settings.ownAlarms.forEach { alarm ->
+            AlarmEditor(alarm) { changed ->
+                onChange(settings.copy(alarms = settings.alarms.map { if (it.slot == changed.slot) changed else it }))
+            }
         }
+        SwitchRow("Copy Sleep as Android's next alarm to the watch", settings.followSleepAsAndroid) {
+            onChange(settings.copy(followSleepAsAndroid = it))
+        }
+        Text(
+            "Uses the watch's last alarm, so the watch rings even if the phone is out of reach. " +
+                "While a Sleep as Android alarm rings, the watch buzzes too: \"find phone\" or " +
+                "\"next\" on the music screen snoozes, play/pause dismisses.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

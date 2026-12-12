@@ -28,7 +28,13 @@ data class WatchSettings(
     val disconnectAlert: Boolean = false,
     val profile: UserProfile = UserProfile(age = 30, isMale = true, heightCm = 170, weightKg = 70, stepGoal = 8000),
     val alarms: List<Alarm> = List(Alarm.SLOTS) { slot -> Alarm(slot, enabled = false, time = LocalTime.of(7, 0)) },
+    /** Use the last alarm for Sleep as Android's next alarm (see SleepAsAndroidAlarm). */
+    val followSleepAsAndroid: Boolean = true,
 ) {
+    /** The alarms the user sets here; the Sleep as Android slot is left out when it follows that app. */
+    val ownAlarms: List<Alarm>
+        get() = if (followSleepAsAndroid) alarms.filter { it.slot != SLEEP_AS_ANDROID_SLOT } else alarms
+
     /** All the packets that put these settings on the watch. */
     fun toPackets(): List<ByteArray> = buildList {
         add(WatchCommands.hourFormat(twelveHourClock))
@@ -39,10 +45,12 @@ data class WatchSettings(
         add(WatchCommands.sedentaryReminder(sedentaryReminder))
         add(WatchCommands.disconnectAlert(disconnectAlert))
         add(WatchCommands.userProfile(profile))
-        alarms.forEach { addAll(WatchCommands.alarm(it)) }
+        ownAlarms.forEach { addAll(WatchCommands.alarm(it)) }
     }
 
     companion object {
+        const val SLEEP_AS_ANDROID_SLOT = Alarm.SLOTS - 1
+
         /** The watch language matching the phone's, or English. */
         fun phoneLanguage(): WatchLanguage {
             val locale = Locale.getDefault()

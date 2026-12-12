@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.KeyEvent
 import io.github.pegacha.retrowatch.protocol.MusicKey
 import io.github.pegacha.retrowatch.protocol.WatchReply
+import io.github.pegacha.retrowatch.sleepasandroid.SleepAsAndroidAlarm
 import io.github.pegacha.retrowatch.watch.WatchManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,11 @@ import kotlinx.coroutines.launch
  * Does on the phone what the watch asks for: rings it for "find phone" and passes the music
  * screen's keys to whatever is playing. The camera keys are only logged: the app has no camera.
  */
-class WatchEventHandler(context: Context, watchManager: WatchManager) {
+class WatchEventHandler(
+    context: Context,
+    watchManager: WatchManager,
+    private val sleepAsAndroidAlarm: SleepAsAndroidAlarm,
+) {
 
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(AudioManager::class.java)
@@ -34,6 +39,8 @@ class WatchEventHandler(context: Context, watchManager: WatchManager) {
     init {
         scope.launch {
             watchManager.replies.collect { reply ->
+                // While a Sleep as Android alarm rings, the keys snooze or dismiss it instead.
+                if (sleepAsAndroidAlarm.handleWatchKey(reply)) return@collect
                 when (reply) {
                     is WatchReply.FindPhone -> if (reply.start) startRinging() else stopRinging()
                     is WatchReply.MusicControl -> reply.key?.let(::handleMusicKey)
