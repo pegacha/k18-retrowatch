@@ -8,7 +8,10 @@ import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.ble.WatchScanner
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.history.HistoryState
+import io.github.pegacha.retrowatch.notifications.NotificationApp
+import io.github.pegacha.retrowatch.protocol.MeasureKind
 import io.github.pegacha.retrowatch.settings.WatchSettings
+import io.github.pegacha.retrowatch.watch.MeasurementState
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.service.WatchService
 import io.github.pegacha.retrowatch.update.UpdateState
@@ -43,6 +46,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val appUpdater = (application as RetroWatchApplication).appUpdater
     private val historySync = (application as RetroWatchApplication).historySync
     private val settingsSync = (application as RetroWatchApplication).settingsSync
+    private val liveMeasurement = (application as RetroWatchApplication).liveMeasurement
+    private val notificationApps = (application as RetroWatchApplication).notificationApps
     private val scanner = WatchScanner(application)
     private var scanJob: Job? = null
 
@@ -51,6 +56,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updates: StateFlow<UpdateState> = appUpdater.state
     val history: StateFlow<HistoryState> = historySync.state
     val watchSettings: StateFlow<WatchSettings> = settingsSync.settings
+    val measurement: StateFlow<MeasurementState> = liveMeasurement.state
+    val notificationAppList: StateFlow<List<NotificationApp>> = notificationApps.apps
 
     private val _permissions = MutableStateFlow(PermissionState())
     val permissions: StateFlow<PermissionState> = _permissions.asStateFlow()
@@ -82,6 +89,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun syncHistory() = historySync.syncNow()
 
     fun saveWatchSettings(settings: WatchSettings) = settingsSync.save(settings)
+
+    fun startMeasurement(kind: MeasureKind) = liveMeasurement.start(kind)
+
+    fun stopMeasurement() = liveMeasurement.stop()
+
+    fun setAppForwarded(packageName: String, forwarded: Boolean) = notificationApps.setForwarded(packageName, forwarded)
 
     fun startScan() {
         scanJob?.cancel()

@@ -90,6 +90,9 @@ object WatchCommands {
         return packet(Opcode.BREATHING_REMINDERS, 1, reminders.enabled.toBit(), *reminderTimes(times))
     }
 
+    /** Starts a live measurement on the watch, or stops it with [MeasureKind.STOP]. */
+    fun measure(kind: MeasureKind): ByteArray = packet(Opcode.MEASURE, kind.code)
+
     /** Buzz when the measured heart rate goes above [limitBpm]. */
     fun heartRateAlarm(enabled: Boolean, limitBpm: Int): ByteArray =
         packet(Opcode.HEART_RATE_ALARM, enabled.toBit(), if (enabled) limitBpm else 0)

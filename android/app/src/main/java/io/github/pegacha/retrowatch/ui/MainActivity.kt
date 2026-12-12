@@ -13,6 +13,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ui.theme.RetroWatchTheme
 
+/** The app's screens. Few enough that a navigation library isn't worth it. */
+private enum class Screen { MAIN, WATCH_SETTINGS, NOTIFICATION_APPS }
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
@@ -22,22 +25,35 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             RetroWatchTheme {
-                var showingSettings by rememberSaveable { mutableStateOf(false) }
+                var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
 
-                if (showingSettings) {
-                    val settings by viewModel.watchSettings.collectAsStateWithLifecycle()
-                    val status by viewModel.watchStatus.collectAsStateWithLifecycle()
-                    SettingsScreen(
-                        saved = settings,
-                        connected = status.connection == ConnectionState.READY,
-                        onSave = { changed ->
-                            viewModel.saveWatchSettings(changed)
-                            showingSettings = false
-                        },
-                        onBack = { showingSettings = false },
+                when (screen) {
+                    Screen.MAIN -> MainScreen(
+                        viewModel,
+                        onOpenSettings = { screen = Screen.WATCH_SETTINGS },
+                        onOpenNotificationApps = { screen = Screen.NOTIFICATION_APPS },
                     )
-                } else {
-                    MainScreen(viewModel, onOpenSettings = { showingSettings = true })
+                    Screen.WATCH_SETTINGS -> {
+                        val settings by viewModel.watchSettings.collectAsStateWithLifecycle()
+                        val status by viewModel.watchStatus.collectAsStateWithLifecycle()
+                        SettingsScreen(
+                            saved = settings,
+                            connected = status.connection == ConnectionState.READY,
+                            onSave = { changed ->
+                                viewModel.saveWatchSettings(changed)
+                                screen = Screen.MAIN
+                            },
+                            onBack = { screen = Screen.MAIN },
+                        )
+                    }
+                    Screen.NOTIFICATION_APPS -> {
+                        val apps by viewModel.notificationAppList.collectAsStateWithLifecycle()
+                        NotificationAppsScreen(
+                            apps = apps,
+                            onForwardedChange = viewModel::setAppForwarded,
+                            onBack = { screen = Screen.MAIN },
+                        )
+                    }
                 }
             }
         }

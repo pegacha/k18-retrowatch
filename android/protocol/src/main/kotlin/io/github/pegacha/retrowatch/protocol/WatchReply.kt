@@ -52,6 +52,14 @@ sealed interface WatchReply {
         val isLastOfDay: Boolean get() = slotStart.hour == 23 && slotStart.minute == 45
     }
 
+    /** A live measurement's latest values, 0 for anything not measured (yet). */
+    data class Measurement(
+        val heartRate: Int,
+        val systolic: Int,
+        val diastolic: Int,
+        val bloodOxygen: Int,
+    ) : WatchReply
+
     /** The watch's answer of "failed" or "no data" to [opcode]. */
     data class Failure(val opcode: Int) : WatchReply
 
@@ -95,6 +103,12 @@ object ReplyParser {
             Opcode.MUSIC_CONTROL -> WatchReply.MusicControl(MusicKey.entries.getOrNull(packet.byteAt(1)))
             Opcode.BATTERY -> WatchReply.BatteryLevel(packet.byteAt(1), charging = packet.byteAt(2) == 1)
             Opcode.DATA_DAYS -> parseDataDays(packet)
+            Opcode.MEASURE -> WatchReply.Measurement(
+                heartRate = packet.byteAt(2),
+                systolic = packet.byteAt(3),
+                diastolic = packet.byteAt(4),
+                bloodOxygen = packet.byteAt(5),
+            )
             Opcode.DAY_HISTORY -> parseHistoryRecord(packet)
             else -> if (opcodeByte and Opcode.FAILURE_FLAG != 0) {
                 WatchReply.Failure(opcodeByte and Opcode.FAILURE_FLAG.inv())

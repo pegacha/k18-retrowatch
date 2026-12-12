@@ -15,6 +15,7 @@ enum class Opcode(val code: Int) {
     ALARM(0x0D),
     DATA_DAYS(0x0F),
     NOTIFICATION(0x12),
+    MEASURE(0x14),
     HOUR_FORMAT(0x15),
     AUTO_MEASURE(0x19),
     LANGUAGE(0x1A),

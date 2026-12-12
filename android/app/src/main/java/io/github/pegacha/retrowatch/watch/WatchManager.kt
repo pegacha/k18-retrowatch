@@ -30,6 +30,8 @@ data class WatchStatus(
     val connection: ConnectionState = ConnectionState.DISCONNECTED,
     val deviceInfo: WatchReply.DeviceInfo? = null,
     val batteryPercent: Int? = null,
+    /** Only the watch's own battery reports say this, so it's unknown until one arrives. */
+    val charging: Boolean = false,
     val activity: WatchReply.ActivitySummary? = null,
     val lastTimeSync: LocalDateTime? = null,
 )
@@ -140,7 +142,7 @@ class WatchManager(
             is WatchReply.TimeEcho -> _status.update { it.copy(lastTimeSync = reply.watchTime) }
             is WatchReply.DeviceInfo -> _status.update { it.copy(deviceInfo = reply) }
             is WatchReply.ActivitySummary -> _status.update { it.copy(activity = reply) }
-            is WatchReply.BatteryLevel -> _status.update { it.copy(batteryPercent = reply.percent) }
+            is WatchReply.BatteryLevel -> _status.update { it.copy(batteryPercent = reply.percent, charging = reply.charging) }
             else -> Unit // handled by the classes listening to [replies]
         }
         _replies.tryEmit(reply)

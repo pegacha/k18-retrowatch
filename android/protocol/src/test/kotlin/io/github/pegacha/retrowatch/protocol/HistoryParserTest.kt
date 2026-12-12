@@ -57,6 +57,12 @@ class HistoryParserTest {
     }
 
     @Test
+    fun parsesLiveMeasurement() {
+        // Layout from the vendor app's measure screens; not yet captured from the K18.
+        assertEquals(WatchReply.Measurement(72, 120, 80, 97), ReplyParser.parse(bytes("14 01 48 78 50 61")))
+    }
+
+    @Test
     fun highBitRepliesAreFailures() {
         assertEquals(WatchReply.Failure(0x24), ReplyParser.parse(bytes("A4 FF")))
         assertEquals(WatchReply.Failure(0x17), ReplyParser.parse(bytes("97")))

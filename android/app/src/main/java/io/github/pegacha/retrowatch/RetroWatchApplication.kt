@@ -4,11 +4,13 @@ import android.app.Application
 import io.github.pegacha.retrowatch.data.WatchPreferences
 import io.github.pegacha.retrowatch.history.HistoryStore
 import io.github.pegacha.retrowatch.history.HistorySync
+import io.github.pegacha.retrowatch.notifications.NotificationApps
 import io.github.pegacha.retrowatch.phone.WatchEventHandler
 import io.github.pegacha.retrowatch.settings.WatchSettingsStore
 import io.github.pegacha.retrowatch.sleepasandroid.SleepAsAndroidAlarm
 import io.github.pegacha.retrowatch.settings.WatchSettingsSync
 import io.github.pegacha.retrowatch.update.AppUpdater
+import io.github.pegacha.retrowatch.watch.LiveMeasurement
 import io.github.pegacha.retrowatch.watch.WatchManager
 import io.github.pegacha.retrowatch.weather.WeatherUpdater
 
@@ -36,6 +38,12 @@ class RetroWatchApplication : Application() {
     lateinit var settingsSync: WatchSettingsSync
         private set
 
+    lateinit var liveMeasurement: LiveMeasurement
+        private set
+
+    lateinit var notificationApps: NotificationApps
+        private set
+
     private lateinit var sleepAsAndroidAlarm: SleepAsAndroidAlarm
 
     private lateinit var watchEventHandler: WatchEventHandler
@@ -48,6 +56,8 @@ class RetroWatchApplication : Application() {
         appUpdater = AppUpdater(this)
         historySync = HistorySync(watchManager, HistoryStore(this))
         settingsSync = WatchSettingsSync(watchManager, WatchSettingsStore(this))
+        liveMeasurement = LiveMeasurement(watchManager)
+        notificationApps = NotificationApps(this)
         sleepAsAndroidAlarm = SleepAsAndroidAlarm(this, watchManager, settingsSync)
         watchEventHandler = WatchEventHandler(this, watchManager, sleepAsAndroidAlarm)
     }

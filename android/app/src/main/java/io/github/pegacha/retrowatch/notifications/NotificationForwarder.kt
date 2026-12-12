@@ -15,12 +15,15 @@ import io.github.pegacha.retrowatch.protocol.WatchText
 class NotificationForwarder : NotificationListenerService() {
 
     private val watchManager get() = (application as RetroWatchApplication).watchManager
+    private val notificationApps get() = (application as RetroWatchApplication).notificationApps
 
     /** Last text forwarded per notification, so updates that don't change the text aren't re-sent. */
     private val lastForwardedText = mutableMapOf<String, String>()
 
     override fun onNotificationPosted(notification: StatusBarNotification) {
         if (!shouldForward(notification)) return
+        notificationApps.recordSeen(notification.packageName)
+        if (!notificationApps.isForwarded(notification.packageName)) return
 
         val text = formatText(notification.notification) ?: return
         if (lastForwardedText[notification.key] == text) return

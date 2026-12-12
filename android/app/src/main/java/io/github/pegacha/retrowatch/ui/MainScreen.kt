@@ -35,21 +35,24 @@ import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.history.HistoryState
+import io.github.pegacha.retrowatch.protocol.MeasureKind
 import io.github.pegacha.retrowatch.protocol.WeatherCondition
 import io.github.pegacha.retrowatch.update.UpdateState
+import io.github.pegacha.retrowatch.watch.MeasurementState
 import io.github.pegacha.retrowatch.watch.WatchStatus
 import io.github.pegacha.retrowatch.weather.WeatherState
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
+fun MainScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit, onOpenNotificationApps: () -> Unit) {
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val scan by viewModel.scan.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val updates by viewModel.updates.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val measurement by viewModel.measurement.collectAsStateWithLifecycle()
 
     Scaffold(topBar = { TopAppBar(title = { Text("RetroWatch") }) }) { padding ->
         Column(
@@ -75,6 +78,12 @@ fun MainScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                         Text("Watch settings: alarms, reminders, display")
                     }
                     TodayCard(status = status, history = history)
+                    MeasureCard(
+                        measurement = measurement,
+                        connected = status.connection == ConnectionState.READY,
+                        onStart = viewModel::startMeasurement,
+                        onStop = viewModel::stopMeasurement,
+                    )
                     SleepCard(history = history)
                     WeekCard(
                         history = history,
@@ -94,7 +103,7 @@ fun MainScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
                         onLocationGranted = viewModel::onResume,
                         onSendNow = viewModel::sendWeatherNow,
                     )
-                    NotificationAccessCard(granted = permissions.notificationAccess)
+                    NotificationAccessCard(granted = permissions.notificationAccess, onChooseApps = onOpenNotificationApps)
                     UpdatesCard(
                         updates = updates,
                         canInstall = permissions.installUpdates,
@@ -155,7 +164,7 @@ private fun StatusCard(status: WatchStatus, onRefresh: () -> Unit) {
         InfoRow("Status", connectionLabel(status.connection))
         InfoRow("Address", status.savedAddress ?: "-")
         InfoRow("Firmware", status.deviceInfo?.let { "${it.firmwareVersion} (0x%04X)".format(it.firmwareVersion) } ?: "-")
-        InfoRow("Battery", status.batteryPercent?.let { "$it%" } ?: "-")
+        InfoRow("Battery", status.batteryPercent?.let { if (status.charging) "$it%, charging" else "$it%" } ?: "-")
         InfoRow("Clock set to", status.lastTimeSync?.format(timeFormat) ?: "-")
         OutlinedButton(onClick = onRefresh, enabled = status.connection == ConnectionState.READY) {
             Text("Refresh")
@@ -178,6 +187,34 @@ private fun TodayCard(status: WatchStatus, history: HistoryState) {
             if (health.heartRate > 0) InfoRow("Heart rate", "${health.heartRate} bpm")
             if (health.systolic > 0) InfoRow("Blood pressure", "${health.systolic}/${health.diastolic}")
             if (health.bloodOxygen > 0) InfoRow("Blood oxygen", "${health.bloodOxygen}%")
+        }
+    }
+}
+
+@Composable
+private fun MeasureCard(
+    measurement: MeasurementState,
+    connected: Boolean,
+    onStart: (MeasureKind) -> Unit,
+    onStop: () -> Unit,
+) {
+    val latest = measurement.latest
+
+    SectionCard(title = "Measure now") {
+        if (measurement.running != null) {
+            Text("Keep the watch still on your wrist… ${measurement.secondsLeft} s")
+            OutlinedButton(onClick = onStop) { Text("Stop") }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onStart(MeasureKind.HEART_RATE) }, enabled = connected) { Text("Heart rate") }
+                OutlinedButton(onClick = { onStart(MeasureKind.BLOOD_PRESSURE) }, enabled = connected) { Text("Pressure") }
+                OutlinedButton(onClick = { onStart(MeasureKind.BLOOD_OXYGEN) }, enabled = connected) { Text("SpO₂") }
+            }
+        }
+        if (latest != null) {
+            if (latest.heartRate > 0) InfoRow("Heart rate", "${latest.heartRate} bpm")
+            if (latest.systolic > 0) InfoRow("Blood pressure", "${latest.systolic}/${latest.diastolic}")
+            if (latest.bloodOxygen > 0) InfoRow("Blood oxygen", "${latest.bloodOxygen}%")
         }
     }
 }
@@ -288,12 +325,13 @@ private fun UpdatesCard(updates: UpdateState, canInstall: Boolean, onCheckNow: (
 }
 
 @Composable
-private fun NotificationAccessCard(granted: Boolean) {
+private fun NotificationAccessCard(granted: Boolean, onChooseApps: () -> Unit) {
     val context = LocalContext.current
 
     SectionCard(title = "Notification forwarding") {
         if (granted) {
             Text("On. New phone notifications are sent to the watch.")
+            OutlinedButton(onClick = onChooseApps) { Text("Choose apps") }
         } else {
             Text("Off. Allow RetroWatch to read notifications so it can forward them to the watch.")
             Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
