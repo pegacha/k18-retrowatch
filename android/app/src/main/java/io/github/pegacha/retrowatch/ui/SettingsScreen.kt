@@ -1,0 +1,298 @@
+package io.github.pegacha.retrowatch.ui
+
+import android.app.TimePickerDialog
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import io.github.pegacha.retrowatch.protocol.Alarm
+import io.github.pegacha.retrowatch.protocol.TimeWindow
+import io.github.pegacha.retrowatch.protocol.WatchLanguage
+import io.github.pegacha.retrowatch.settings.ScheduledSwitch
+import io.github.pegacha.retrowatch.settings.WatchSettings
+import java.time.DayOfWeek
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+/**
+ * Edits a copy of the watch settings. Nothing reaches the watch until "Save and send".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    saved: WatchSettings,
+    connected: Boolean,
+    onSave: (WatchSettings) -> Unit,
+    onBack: () -> Unit,
+) {
+    var draft by remember(saved) { mutableStateOf(saved) }
+    BackHandler(onBack = onBack)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Watch settings") },
+                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            DisplaySection(draft) { draft = it }
+            AlarmsSection(draft.alarms) { alarms -> draft = draft.copy(alarms = alarms) }
+            RemindersSection(draft) { draft = it }
+            ProfileSection(draft) { draft = it }
+
+            Button(onClick = { onSave(draft) }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (connected) "Save and send" else "Save (sent when the watch connects)")
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+    var choosingLanguage by remember { mutableStateOf(false) }
+
+    SettingsCard("Display") {
+        SwitchRow("12-hour clock", settings.twelveHourClock) { onChange(settings.copy(twelveHourClock = it)) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { choosingLanguage = true },
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Language")
+            Text(languageName(settings.language))
+        }
+        ScheduledSwitchRows("Raise to wake", settings.raiseToWake) { onChange(settings.copy(raiseToWake = it)) }
+    }
+
+    if (choosingLanguage) {
+        LanguageDialog(
+            onPick = { language ->
+                onChange(settings.copy(language = language))
+                choosingLanguage = false
+            },
+            onDismiss = { choosingLanguage = false },
+        )
+    }
+}
+
+@Composable
+private fun AlarmsSection(alarms: List<Alarm>, onChange: (List<Alarm>) -> Unit) {
+    SettingsCard("Alarms") {
+        alarms.forEach { alarm ->
+            AlarmEditor(alarm) { changed -> onChange(alarms.map { if (it.slot == changed.slot) changed else it }) }
+        }
+    }
+}
+
+@Composable
+private fun AlarmEditor(alarm: Alarm, onChange: (Alarm) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TimeButton(alarm.time) { onChange(alarm.copy(time = it)) }
+            Text(
+                text = if (alarm.days.isEmpty()) "once" else "repeats",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Switch(checked = alarm.enabled, onCheckedChange = { onChange(alarm.copy(enabled = it)) })
+        }
+        if (alarm.enabled) {
+            DayChips(alarm.days) { onChange(alarm.copy(days = it)) }
+            OutlinedTextField(
+                value = alarm.label,
+                onValueChange = { onChange(alarm.copy(label = it.take(MAX_ALARM_LABEL_CHARS))) },
+                label = { Text("Label (optional, $MAX_ALARM_LABEL_CHARS letters)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemindersSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+    val sedentary = settings.sedentaryReminder
+
+    SettingsCard("Reminders") {
+        SwitchRow("Move reminder", sedentary.enabled) {
+            onChange(settings.copy(sedentaryReminder = sedentary.copy(enabled = it)))
+        }
+        if (sedentary.enabled) {
+            WindowRow(sedentary.window) { onChange(settings.copy(sedentaryReminder = sedentary.copy(window = it))) }
+            DayChips(sedentary.days) { onChange(settings.copy(sedentaryReminder = sedentary.copy(days = it))) }
+        }
+        ScheduledSwitchRows("Do not disturb", settings.doNotDisturb) { onChange(settings.copy(doNotDisturb = it)) }
+        ScheduledSwitchRows("Sleep tracking", settings.sleepTracking) { onChange(settings.copy(sleepTracking = it)) }
+        SwitchRow("Buzz when the phone is out of reach", settings.disconnectAlert) {
+            onChange(settings.copy(disconnectAlert = it))
+        }
+    }
+}
+
+@Composable
+private fun ProfileSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+    val profile = settings.profile
+
+    SettingsCard("You") {
+        Text(
+            "The watch uses these to work out distance and calories.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = profile.isMale, onClick = { onChange(settings.copy(profile = profile.copy(isMale = true))) }, label = { Text("Male") })
+            FilterChip(selected = !profile.isMale, onClick = { onChange(settings.copy(profile = profile.copy(isMale = false))) }, label = { Text("Female") })
+        }
+        NumberField("Age", profile.age) { onChange(settings.copy(profile = profile.copy(age = it))) }
+        NumberField("Height (cm)", profile.heightCm) { onChange(settings.copy(profile = profile.copy(heightCm = it))) }
+        NumberField("Weight (kg)", profile.weightKg) { onChange(settings.copy(profile = profile.copy(weightKg = it))) }
+        NumberField("Daily step goal", profile.stepGoal) { onChange(settings.copy(profile = profile.copy(stepGoal = it))) }
+    }
+}
+
+@Composable
+private fun ScheduledSwitchRows(label: String, value: ScheduledSwitch, onChange: (ScheduledSwitch) -> Unit) {
+    SwitchRow(label, value.enabled) { onChange(value.copy(enabled = it)) }
+    if (value.enabled) {
+        WindowRow(value.window) { onChange(value.copy(window = it)) }
+    }
+}
+
+@Composable
+private fun WindowRow(window: TimeWindow, onChange: (TimeWindow) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("From")
+        TimeButton(window.start) { onChange(window.copy(start = it)) }
+        Text("to")
+        TimeButton(window.end) { onChange(window.copy(end = it)) }
+    }
+}
+
+@Composable
+private fun TimeButton(time: LocalTime, onPick: (LocalTime) -> Unit) {
+    val context = LocalContext.current
+    TextButton(onClick = {
+        TimePickerDialog(context, { _, hour, minute -> onPick(LocalTime.of(hour, minute)) }, time.hour, time.minute, true).show()
+    }) {
+        Text(time.format(TIME_FORMAT), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DayChips(days: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        DayOfWeek.entries.forEach { day ->
+            FilterChip(
+                selected = day in days,
+                onClick = { onChange(if (day in days) days - day else days + day) },
+                label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault())) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun NumberField(label: String, value: Int, onChange: (Int) -> Unit) {
+    OutlinedTextField(
+        value = value.toString(),
+        onValueChange = { text -> text.filter(Char::isDigit).take(6).toIntOrNull()?.let(onChange) },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun LanguageDialog(onPick: (WatchLanguage) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Watch language") },
+        text = {
+            LazyColumn {
+                items(WatchLanguage.entries) { language ->
+                    Text(
+                        text = languageName(language),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(language) }
+                            .padding(vertical = 12.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+/** The language's own name, e.g. "Português". */
+private fun languageName(language: WatchLanguage): String {
+    val locale = Locale.forLanguageTag(language.languageTag)
+    return locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }
+}
+
+private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private const val MAX_ALARM_LABEL_CHARS = 8

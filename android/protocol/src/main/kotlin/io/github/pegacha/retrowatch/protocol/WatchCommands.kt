@@ -1,5 +1,6 @@
 package io.github.pegacha.retrowatch.protocol
 
+import java.time.DayOfWeek
 import java.time.ZonedDateTime
 
 /** Builds the packets the phone sends to the watch. Every packet is [PACKET_SIZE] bytes. */
@@ -12,6 +13,10 @@ object WatchCommands {
     private const val WEATHER_CITY = 0
     private const val WEATHER_NOW = 1
     private const val WEATHER_FORECAST = 2
+    private const val ALARM_OFF = 0
+    private const val ALARM_PLAIN = 1
+    private const val ALARM_WITH_LABEL = 2
+    private const val MAX_LABEL_BYTES = 18
 
     fun requestDeviceInfo(): ByteArray = packet(Opcode.DEVICE_INFO)
 
@@ -27,6 +32,76 @@ object WatchCommands {
     fun requestDayHistory(daysAgo: Int): ByteArray = packet(Opcode.DAY_HISTORY, daysAgo)
 
     fun findWatch(enabled: Boolean): ByteArray = packet(Opcode.FIND_WATCH, if (enabled) 1 else 0)
+
+    /** Age, sex, height, weight and step goal. Units are always metric and °C. */
+    fun userProfile(profile: UserProfile): ByteArray {
+        val packet = ByteArray(PACKET_SIZE)
+        packet[0] = Opcode.USER_PROFILE.code.toByte()
+        packet[1] = (profile.age + if (profile.isMale) 0 else 128).toByte() // the top bit marks female
+        packet[2] = profile.heightCm.coerceIn(60, 250).toByte()
+        packet[3] = profile.weightKg.coerceIn(20, 250).toByte()
+        packet[4] = 0 // metric distances
+        packet[13] = (profile.stepGoal shr 16).toByte()
+        packet[14] = (profile.stepGoal shr 8).toByte()
+        packet[15] = profile.stepGoal.toByte()
+        packet[16] = 0 // degrees Celsius
+        packet[17] = 1 // always 1 in the vendor app
+        return packet
+    }
+
+    /** Whether the watch buzzes when it loses the phone. */
+    fun disconnectAlert(enabled: Boolean): ByteArray = packet(Opcode.DISCONNECT_ALERT, enabled.toBit())
+
+    fun sedentaryReminder(reminder: SedentaryReminder): ByteArray {
+        // Days as bits, Sunday first (bit 0) to Saturday (bit 6).
+        val dayBits = reminder.days.sumOf { 1 shl (it.value % 7) }
+        return packet(
+            Opcode.SEDENTARY_REMINDER, 8, 7, 0, 0, // fixed bytes copied from the vendor app
+            *reminder.window.toBytes(), reminder.enabled.toBit(), dayBits,
+        )
+    }
+
+    /** When the watch looks for sleep. */
+    fun sleepWindow(enabled: Boolean, window: TimeWindow): ByteArray =
+        packet(Opcode.SLEEP_WINDOW, 0, 0, 0, 0, *window.toBytes(), enabled.toBit())
+
+    /** No notifications buzz during [window]. */
+    fun doNotDisturb(enabled: Boolean, window: TimeWindow): ByteArray =
+        packet(Opcode.DO_NOT_DISTURB, enabled.toBit(), *window.toBytes())
+
+    /** Lifting the wrist lights the screen, but only during [window]. */
+    fun raiseToWake(enabled: Boolean, window: TimeWindow): ByteArray =
+        packet(Opcode.RAISE_TO_WAKE, enabled.toBit(), *window.toBytes())
+
+    fun hourFormat(twelveHour: Boolean): ByteArray = packet(Opcode.HOUR_FORMAT, twelveHour.toBit())
+
+    fun language(language: WatchLanguage): ByteArray = packet(Opcode.LANGUAGE, language.code)
+
+    /**
+     * An alarm, plus a second packet with its label if it has one.
+     * Layout: slot, type, hour, minute, then one flag per day (Sunday, Monday … Saturday)
+     * and a last flag for "ring once".
+     */
+    fun alarm(alarm: Alarm): List<ByteArray> {
+        val type = when {
+            !alarm.enabled -> ALARM_OFF
+            alarm.label.isNotBlank() -> ALARM_WITH_LABEL
+            else -> ALARM_PLAIN
+        }
+        val dayFlags = listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.dropLast(1)
+        val alarmPacket = packet(
+            Opcode.ALARM, alarm.slot, type, alarm.time.hour, alarm.time.minute,
+            *dayFlags.map { (it in alarm.days).toBit() }.toIntArray(),
+            alarm.days.isEmpty().toBit(),
+        )
+        if (type != ALARM_WITH_LABEL) return listOf(alarmPacket)
+
+        // UTF-16 big-endian with a byte-order mark, as Java's "unicode" charset writes it.
+        val label = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + alarm.label.toByteArray(Charsets.UTF_16BE)
+        val labelPacket = byteArrayOf(Opcode.ALARM_LABEL.code.toByte(), alarm.slot.toByte()) +
+            label.copyOf(minOf(label.size, MAX_LABEL_BYTES))
+        return listOf(alarmPacket, labelPacket.copyOf(PACKET_SIZE))
+    }
 
     /**
      * Sets the watch clock. The watch keeps LOCAL time as seconds since 1970,
@@ -107,6 +182,10 @@ object WatchCommands {
         humidityPercent < 25 || humidityPercent > 85 -> 2
         else -> 1
     }
+
+    private fun Boolean.toBit(): Int = if (this) 1 else 0
+
+    private fun TimeWindow.toBytes(): IntArray = intArrayOf(start.hour, start.minute, end.hour, end.minute)
 
     /** A zero-padded packet: the opcode, then each payload value as one byte. */
     fun packet(opcode: Opcode, vararg payload: Int): ByteArray {

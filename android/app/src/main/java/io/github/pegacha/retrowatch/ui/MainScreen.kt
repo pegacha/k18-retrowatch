@@ -43,7 +43,7 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(viewModel: MainViewModel) {
+fun MainScreen(viewModel: MainViewModel, onOpenSettings: () -> Unit) {
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val scan by viewModel.scan.collectAsStateWithLifecycle()
@@ -71,6 +71,9 @@ fun MainScreen(viewModel: MainViewModel) {
 
                 else -> {
                     StatusCard(status = status, onRefresh = viewModel::refresh)
+                    Button(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                        Text("Watch settings: alarms, reminders, display")
+                    }
                     TodayCard(status = status, history = history)
                     SleepCard(history = history)
                     WeekCard(
