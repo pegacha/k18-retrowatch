@@ -2,6 +2,7 @@ package io.github.pegacha.retrowatch
 
 import android.app.Application
 import io.github.pegacha.retrowatch.data.WatchPreferences
+import io.github.pegacha.retrowatch.update.AppUpdater
 import io.github.pegacha.retrowatch.watch.WatchManager
 import io.github.pegacha.retrowatch.weather.WeatherUpdater
 
@@ -20,10 +21,14 @@ class RetroWatchApplication : Application() {
     lateinit var weatherUpdater: WeatherUpdater
         private set
 
+    lateinit var appUpdater: AppUpdater
+        private set
+
     override fun onCreate() {
         super.onCreate()
         preferences = WatchPreferences(this)
         watchManager = WatchManager(this, preferences)
         weatherUpdater = WeatherUpdater(this, preferences, watchManager)
+        appUpdater = AppUpdater(this)
     }
 }

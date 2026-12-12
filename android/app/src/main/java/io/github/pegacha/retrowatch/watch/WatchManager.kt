@@ -98,6 +98,9 @@ class WatchManager(
 
     fun sendWeather(report: WeatherReport) = send(WatchCommands.weather(report))
 
+    /** For protocol experiments (the debug build's RawCommandReceiver). */
+    fun sendRaw(packets: List<ByteArray>) = send(packets)
+
     private fun send(packets: List<ByteArray>) {
         if (connection.state.value != ConnectionState.READY) {
             Log.d(TAG, "Not connected; dropping ${packets.size} packet(s)")

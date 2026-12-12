@@ -1,6 +1,7 @@
 package io.github.pegacha.retrowatch.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +35,7 @@ import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.protocol.WeatherCondition
+import io.github.pegacha.retrowatch.update.UpdateState
 import io.github.pegacha.retrowatch.watch.WatchStatus
 import io.github.pegacha.retrowatch.weather.WeatherState
 import java.time.format.DateTimeFormatter
@@ -45,6 +47,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val scan by viewModel.scan.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
+    val updates by viewModel.updates.collectAsStateWithLifecycle()
 
     Scaffold(topBar = { TopAppBar(title = { Text("RetroWatch") }) }) { padding ->
         Column(
@@ -80,6 +83,11 @@ fun MainScreen(viewModel: MainViewModel) {
                         onSendNow = viewModel::sendWeatherNow,
                     )
                     NotificationAccessCard(granted = permissions.notificationAccess)
+                    UpdatesCard(
+                        updates = updates,
+                        canInstall = permissions.installUpdates,
+                        onCheckNow = viewModel::checkForUpdates,
+                    )
                     TextButton(onClick = viewModel::forgetWatch) { Text("Forget this watch") }
                 }
             }
@@ -194,6 +202,26 @@ private fun WeatherCard(
 
 private fun conditionLabel(condition: WeatherCondition): String =
     condition.name.lowercase().replace('_', ' ')
+
+@Composable
+private fun UpdatesCard(updates: UpdateState, canInstall: Boolean, onCheckNow: () -> Unit) {
+    val context = LocalContext.current
+    val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+    SectionCard(title = "App updates") {
+        InfoRow("Installed", "build ${updates.installedBuild}")
+        InfoRow("Last checked", updates.lastChecked?.format(timeFormat) ?: "-")
+        Text(updates.message, style = MaterialTheme.typography.bodyMedium)
+        if (!canInstall) {
+            Text("Allow RetroWatch to install apps so it can update itself.")
+            Button(onClick = {
+                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                context.startActivity(intent)
+            }) { Text("Allow updates") }
+        }
+        OutlinedButton(onClick = onCheckNow) { Text("Check now") }
+    }
+}
 
 @Composable
 private fun NotificationAccessCard(granted: Boolean) {

@@ -1,6 +1,20 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+// The version is the number of commits, so every published build is newer than the last.
+// The app's self-updater compares it with the "build-N" tag of the latest GitHub release.
+val buildNumber = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+    .standardOutput.asText.get().trim().toInt()
+
+// Signing key kept outside the repo (see the Android App note). Without it, builds use the
+// default debug key, which can't update a copy installed from a GitHub release.
+val signingProperties = Properties().apply {
+    val file = rootProject.file("../../k18-signing/keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
 }
 
 android {
@@ -13,13 +27,29 @@ android {
         applicationId = "io.github.pegacha.retrowatch"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = buildNumber
+        versionName = "0.1.$buildNumber"
+    }
+
+    signingConfigs {
+        if (signingProperties.isNotEmpty()) {
+            create("retrowatch") {
+                storeFile = file(signingProperties.getProperty("storeFile"))
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
+        // The debug build is the one published: it keeps the adb tools used for protocol work.
+        debug {
+            signingConfigs.findByName("retrowatch")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("retrowatch")?.let { signingConfig = it }
         }
     }
 
@@ -30,6 +60,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

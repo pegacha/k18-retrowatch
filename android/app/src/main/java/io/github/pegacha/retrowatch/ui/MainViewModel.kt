@@ -9,6 +9,7 @@ import io.github.pegacha.retrowatch.ble.WatchScanner
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.service.WatchService
+import io.github.pegacha.retrowatch.update.UpdateState
 import io.github.pegacha.retrowatch.watch.WatchStatus
 import io.github.pegacha.retrowatch.weather.WeatherState
 import kotlinx.coroutines.Job
@@ -24,6 +25,7 @@ data class PermissionState(
     val allGranted: Boolean = false,
     val notificationAccess: Boolean = false,
     val location: Boolean = false,
+    val installUpdates: Boolean = false,
 )
 
 data class ScanState(
@@ -36,11 +38,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val watchManager = (application as RetroWatchApplication).watchManager
     private val weatherUpdater = (application as RetroWatchApplication).weatherUpdater
+    private val appUpdater = (application as RetroWatchApplication).appUpdater
     private val scanner = WatchScanner(application)
     private var scanJob: Job? = null
 
     val watchStatus: StateFlow<WatchStatus> = watchManager.status
     val weather: StateFlow<WeatherState> = weatherUpdater.state
+    val updates: StateFlow<UpdateState> = appUpdater.state
 
     private val _permissions = MutableStateFlow(PermissionState())
     val permissions: StateFlow<PermissionState> = _permissions.asStateFlow()
@@ -55,6 +59,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             allGranted = Permissions.hasAll(context),
             notificationAccess = Permissions.hasNotificationAccess(context),
             location = Permissions.hasLocation(context),
+            installUpdates = Permissions.canInstallUpdates(context),
         )
         if (_permissions.value.allGranted && watchStatus.value.savedAddress != null) {
             WatchService.start(context)
@@ -65,6 +70,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendWeatherNow() = weatherUpdater.sendNow()
+
+    fun checkForUpdates() = appUpdater.checkNow()
 
     fun startScan() {
         scanJob?.cancel()

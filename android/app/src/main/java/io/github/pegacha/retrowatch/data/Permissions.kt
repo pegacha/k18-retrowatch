@@ -38,6 +38,9 @@ object Permissions {
 
     fun hasLocation(context: Context): Boolean = location.all { isGranted(context, it) }
 
+    /** "Install unknown apps" for this app, needed to install its own updates. A system setting. */
+    fun canInstallUpdates(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
     /** Notification access is granted in system settings, not through a runtime prompt. */
     fun hasNotificationAccess(context: Context): Boolean {
         val enabledListeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
