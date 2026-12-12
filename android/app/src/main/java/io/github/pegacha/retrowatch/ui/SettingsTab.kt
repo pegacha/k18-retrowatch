@@ -1,33 +1,26 @@
 package io.github.pegacha.retrowatch.ui
 
 import android.app.TimePickerDialog
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.protocol.Alarm
 import io.github.pegacha.retrowatch.protocol.DailyReminders
 import io.github.pegacha.retrowatch.protocol.TimeWindow
@@ -52,44 +47,49 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * Edits a copy of the watch settings. Nothing reaches the watch until "Save and send".
+ * The watch's own settings. Edits stay on the phone until "Save"; the bar offering it only
+ * shows while there is something to save.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(
-    saved: WatchSettings,
-    connected: Boolean,
-    onSave: (WatchSettings) -> Unit,
-    onBack: () -> Unit,
-) {
+fun SettingsTab(viewModel: MainViewModel, modifier: Modifier) {
+    val saved by viewModel.watchSettings.collectAsStateWithLifecycle()
+    val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     var draft by remember(saved) { mutableStateOf(saved) }
-    BackHandler(onBack = onBack)
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Watch settings") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back") } },
+    Column(modifier) {
+        if (draft != saved) {
+            SaveBar(
+                connected = status.connection == ConnectionState.READY,
+                onSave = { viewModel.saveWatchSettings(draft) },
+                onDiscard = { draft = saved },
             )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        }
+        TabContent(Modifier.weight(1f)) {
             DisplaySection(draft) { draft = it }
             AlarmsSection(draft) { draft = it }
             RemindersSection(draft) { draft = it }
             HealthSection(draft) { draft = it }
             ProfileSection(draft) { draft = it }
+        }
+    }
+}
 
-            Button(onClick = { onSave(draft) }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (connected) "Save and send" else "Save (sent when the watch connects)")
-            }
+@Composable
+private fun SaveBar(connected: Boolean, onSave: () -> Unit, onDiscard: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (connected) "Unsaved changes" else "Unsaved changes (sent when the watch connects)",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(onClick = onDiscard) { Text("Undo") }
+            Button(onClick = onSave) { Text("Save") }
         }
     }
 }
@@ -98,7 +98,7 @@ fun SettingsScreen(
 private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     var choosingLanguage by remember { mutableStateOf(false) }
 
-    SettingsCard("Display") {
+    Section(title = "Display") {
         SwitchRow("12-hour clock", settings.twelveHourClock) { onChange(settings.copy(twelveHourClock = it)) }
         Row(
             modifier = Modifier
@@ -125,7 +125,7 @@ private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) ->
 
 @Composable
 private fun AlarmsSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
-    SettingsCard("Alarms") {
+    Section(title = "Alarms") {
         settings.ownAlarms.forEach { alarm ->
             AlarmEditor(alarm) { changed ->
                 onChange(settings.copy(alarms = settings.alarms.map { if (it.slot == changed.slot) changed else it }))
@@ -172,7 +172,7 @@ private fun AlarmEditor(alarm: Alarm, onChange: (Alarm) -> Unit) {
 private fun RemindersSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val sedentary = settings.sedentaryReminder
 
-    SettingsCard("Reminders") {
+    Section(title = "Reminders") {
         SwitchRow("Move reminder", sedentary.enabled) {
             onChange(settings.copy(sedentaryReminder = sedentary.copy(enabled = it)))
         }
@@ -192,7 +192,7 @@ private fun RemindersSection(settings: WatchSettings, onChange: (WatchSettings) 
 private fun HealthSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val heartRate = settings.heartRateAlarm
 
-    SettingsCard("Health") {
+    Section(title = "Health") {
         DailyRemindersEditor("Drink water", settings.waterReminders, WatchCommands.MAX_WATER_REMINDERS) {
             onChange(settings.copy(waterReminders = it))
         }
@@ -248,7 +248,7 @@ private fun <T> ChoiceChips(choices: List<T>, selected: T, label: (T) -> String,
 private fun ProfileSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val profile = settings.profile
 
-    SettingsCard("You") {
+    Section(title = "You") {
         Text(
             "The watch uses these to work out distance and calories.",
             style = MaterialTheme.typography.bodySmall,
@@ -307,14 +307,6 @@ private fun DayChips(days: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-@Composable
 private fun NumberField(label: String, value: Int, onChange: (Int) -> Unit) {
     OutlinedTextField(
         value = value.toString(),
@@ -346,16 +338,6 @@ private fun LanguageDialog(onPick: (WatchLanguage) -> Unit, onDismiss: () -> Uni
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-}
-
-@Composable
-private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
-    }
 }
 
 /** The language's own name, e.g. "Português". */
