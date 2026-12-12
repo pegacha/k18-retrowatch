@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Third-party tools (installed locally, not ours to version)
+ghidra_*/
+tools/jadx/
+
+# Vendor material: large and not ours to redistribute.
+# Its hash and source are recorded in the Obsidian notes.
+vendor_apk/
+decompiled/
+*.apk
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
