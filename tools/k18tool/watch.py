@@ -48,9 +48,16 @@ class Watch:
         if isinstance(packets, bytes):
             packets = [packets]
 
+        # The command characteristic only supports write-without-response;
+        # writing with response makes the watch drop the connection.
         for packet in packets:
-            await self._client.write_gatt_char(protocol.WRITE_CHAR_UUID, packet, response=True)
+            await self._client.write_gatt_char(protocol.WRITE_CHAR_UUID, packet, response=False)
             await asyncio.sleep(DELAY_BETWEEN_PACKETS_SECONDS)
+
+    async def read_battery_level(self) -> int:
+        """Read the battery percentage from the standard Battery Service."""
+        data = await self._client.read_gatt_char(protocol.BATTERY_LEVEL_CHAR_UUID)
+        return data[0]
 
     def _handle_notification(self, _characteristic, data: bytearray) -> None:
         self._on_packet(bytes(data))

@@ -33,9 +33,6 @@ def build_packets_for(command: str, arguments: list[str]) -> bytes | list[bytes]
     if command == "info":
         return protocol.build_device_info_request()
 
-    if command == "battery":
-        return protocol.build_battery_request()
-
     if command == "time":
         return protocol.build_time_sync()
 
@@ -80,6 +77,10 @@ async def run_console(watch: Watch) -> None:
             return
         if command == "help":
             print(HELP_TEXT)
+            continue
+        if command == "battery":
+            level = await watch.read_battery_level()
+            print(f"  Battery: {level}%")
             continue
 
         try:

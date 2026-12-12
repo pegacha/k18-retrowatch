@@ -17,6 +17,10 @@ WRITE_CHAR_UUID = "000033f3-0000-1000-8000-00805f9b34fb"
 NOTIFY_CHAR_UUID = "000033f4-0000-1000-8000-00805f9b34fb"
 TELINK_OTA_SERVICE_UUID = "00010203-0405-0607-0809-0a0b0c0d1912"
 
+# Standard Battery Service level characteristic. The vendor battery opcode (0x0B)
+# gets no reply on firmware 0x0AF6, but this characteristic works.
+BATTERY_LEVEL_CHAR_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
+
 ADVERTISED_NAME = "KW18"
 
 
@@ -26,7 +30,6 @@ class Opcode(IntEnum):
     CURRENT_ACTIVITY = 0x03
     FIND_BAND = 0x04
     BUTTON_EVENT = 0x06
-    BATTERY = 0x0B
     DEVICE_INFO = 0x0C
     REBOOT_OR_CLEAR = 0x0E
     NOTIFICATION = 0x12
@@ -51,10 +54,23 @@ class NotificationType(IntEnum):
 @dataclass
 class DeviceInfo:
     firmware_version: int
+    mac_address: str
     band_type: int
     ble_type: int
     screen_size: int
     supports_custom_dial: bool
+
+
+@dataclass
+class ActivitySummary:
+    """Today's totals, from the reply to CURRENT_ACTIVITY. Units are as the app labels them."""
+    watch_time: datetime
+    steps: int
+    distance: int
+    calories: int
+    total_sleep_minutes: int
+    light_sleep_minutes: int
+    deep_sleep_minutes: int
 
 
 # ---------------------------------------------------------------------------
@@ -118,10 +134,6 @@ def build_find_band(enabled: bool = True) -> bytes:
     return build_packet(Opcode.FIND_BAND, 1 if enabled else 0)
 
 
-def build_battery_request() -> bytes:
-    return build_packet(Opcode.BATTERY)
-
-
 def build_device_info_request() -> bytes:
     return build_packet(Opcode.DEVICE_INFO)
 
@@ -160,10 +172,32 @@ def build_notification(kind: NotificationType, text: str) -> list[bytes]:
 def parse_device_info(packet: bytes) -> DeviceInfo:
     return DeviceInfo(
         firmware_version=packet[1] | (packet[2] << 8),
+        mac_address=packet[3:9].hex(":").upper(),
         band_type=packet[10] | (packet[9] << 8),
         ble_type=packet[11],
         screen_size=packet[12],
         supports_custom_dial=packet[16] == 1,
+    )
+
+
+def read_little_endian(data: bytes) -> int:
+    return int.from_bytes(data, "little")
+
+
+def read_watch_time(data: bytes) -> datetime:
+    """The watch counts LOCAL time in seconds since 1970; show it without a timezone shift."""
+    return datetime.fromtimestamp(read_little_endian(data), tz=timezone.utc)
+
+
+def parse_activity_summary(packet: bytes) -> ActivitySummary:
+    return ActivitySummary(
+        watch_time=read_watch_time(packet[1:5]),
+        steps=read_little_endian(packet[5:8]),
+        distance=read_little_endian(packet[8:11]),
+        calories=read_little_endian(packet[11:14]),
+        total_sleep_minutes=read_little_endian(packet[14:16]),
+        light_sleep_minutes=read_little_endian(packet[16:18]),
+        deep_sleep_minutes=read_little_endian(packet[18:20]),
     )
 
 
@@ -172,18 +206,23 @@ def describe_reply(packet: bytes) -> str:
     opcode = packet[0]
 
     if opcode == Opcode.TIME_SYNC:
-        seconds = int.from_bytes(packet[1:5], "little")
-        watch_time = datetime.fromtimestamp(seconds, tz=timezone.utc)
+        watch_time = read_watch_time(packet[1:5])
         return f"Time echo: {watch_time:%Y-%m-%d %H:%M:%S} (watch local time)"
 
-    if opcode == Opcode.BATTERY:
-        return f"Battery: {packet[1]}%"
+    if opcode == Opcode.CURRENT_ACTIVITY:
+        activity = parse_activity_summary(packet)
+        return (
+            f"Activity at {activity.watch_time:%Y-%m-%d %H:%M:%S}: {activity.steps} steps, "
+            f"distance {activity.distance}, {activity.calories} kcal, "
+            f"sleep {activity.total_sleep_minutes} min "
+            f"(light {activity.light_sleep_minutes}, deep {activity.deep_sleep_minutes})"
+        )
 
     if opcode == Opcode.DEVICE_INFO:
         info = parse_device_info(packet)
         return (
             f"Device info: firmware {info.firmware_version} (0x{info.firmware_version:04X}), "
-            f"band type {info.band_type}, BLE type {info.ble_type}, "
+            f"MAC {info.mac_address}, band type {info.band_type}, BLE type {info.ble_type}, "
             f"screen size {info.screen_size}, custom dial {info.supports_custom_dial}"
         )
 
