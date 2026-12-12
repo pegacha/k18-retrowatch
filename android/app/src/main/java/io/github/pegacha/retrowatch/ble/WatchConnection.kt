@@ -1,0 +1,267 @@
+package io.github.pegacha.retrowatch.ble
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import io.github.pegacha.retrowatch.protocol.WatchUuids
+import io.github.pegacha.retrowatch.protocol.toHex
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+enum class ConnectionState { DISCONNECTED, CONNECTING, READY }
+
+/**
+ * A GATT connection to one watch.
+ *
+ * Android allows only one GATT operation at a time, so every read and write goes through
+ * [runOperation], which waits for the matching callback before the next operation starts.
+ *
+ * Callers must hold the Bluetooth connect permission before using this class.
+ */
+@SuppressLint("MissingPermission")
+class WatchConnection(
+    private val context: Context,
+    private val scope: CoroutineScope,
+) {
+    private val _state = MutableStateFlow(ConnectionState.DISCONNECTED)
+    val state: StateFlow<ConnectionState> = _state.asStateFlow()
+
+    private val _incomingPackets = MutableSharedFlow<ByteArray>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** Raw packets the watch sends on its notify characteristic. */
+    val incomingPackets: SharedFlow<ByteArray> = _incomingPackets.asSharedFlow()
+
+    private var gatt: BluetoothGatt? = null
+    private val operationLock = Mutex()
+
+    @Volatile
+    private var pendingOperation: CompletableDeferred<ByteArray?>? = null
+
+    /**
+     * Connects with autoConnect, so Android reconnects by itself whenever the watch comes back
+     * into range. The first connection can take a few seconds longer because of this.
+     */
+    fun connect(address: String) {
+        disconnect()
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        val device = adapter.getRemoteDevice(address)
+
+        _state.value = ConnectionState.CONNECTING
+        gatt = device.connectGatt(context, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    fun disconnect() {
+        gatt?.disconnect()
+        gatt?.close()
+        gatt = null
+        pendingOperation?.complete(null)
+        _state.value = ConnectionState.DISCONNECTED
+    }
+
+    /** Writes packets to the command characteristic, one after another. */
+    suspend fun write(packets: List<ByteArray>): Boolean {
+        for (packet in packets) {
+            val written = runOperation { gatt ->
+                val characteristic = commandCharacteristic(gatt) ?: return@runOperation false
+                Log.d(TAG, "-> ${packet.toHex()}")
+                writeCharacteristic(gatt, characteristic, packet)
+            }
+            if (written == null) return false
+        }
+        return true
+    }
+
+    /** Battery percentage from the standard Battery Service, or null if it can't be read. */
+    suspend fun readBatteryLevel(): Int? {
+        val value = runOperation { gatt ->
+            val characteristic = gatt.getService(WatchUuids.BATTERY_SERVICE)
+                ?.getCharacteristic(WatchUuids.BATTERY_LEVEL)
+                ?: return@runOperation false
+            gatt.readCharacteristic(characteristic)
+        }
+        return value?.firstOrNull()?.toInt()?.and(0xFF)
+    }
+
+    private suspend fun enableNotifications(gatt: BluetoothGatt): Boolean {
+        val characteristic = gatt.getService(WatchUuids.COMMAND_SERVICE)
+            ?.getCharacteristic(WatchUuids.COMMAND_NOTIFY)
+            ?: return false
+        val descriptor = characteristic.getDescriptor(WatchUuids.CLIENT_CHARACTERISTIC_CONFIG) ?: return false
+
+        gatt.setCharacteristicNotification(characteristic, true)
+        val written = runOperation { writeDescriptor(it, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
+        return written != null
+    }
+
+    /**
+     * Starts one GATT operation and waits for its callback. [start] returns false if Android
+     * refused to start it. Returns the callback's value, or null on failure or timeout.
+     */
+    private suspend fun runOperation(start: (BluetoothGatt) -> Boolean): ByteArray? = operationLock.withLock {
+        val currentGatt = gatt ?: return@withLock null
+        val result = CompletableDeferred<ByteArray?>()
+        pendingOperation = result
+
+        if (!start(currentGatt)) {
+            pendingOperation = null
+            return@withLock null
+        }
+
+        val value = withTimeoutOrNull(OPERATION_TIMEOUT_MS) { result.await() }
+        pendingOperation = null
+        value
+    }
+
+    private fun finishOperation(value: ByteArray?) {
+        pendingOperation?.complete(value)
+    }
+
+    private fun commandCharacteristic(gatt: BluetoothGatt): BluetoothGattCharacteristic? =
+        gatt.getService(WatchUuids.COMMAND_SERVICE)?.getCharacteristic(WatchUuids.COMMAND_WRITE)
+
+    // The watch only accepts write-without-response on its command characteristic.
+    @Suppress("DEPRECATION")
+    private fun writeCharacteristic(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+    ): Boolean {
+        val writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeCharacteristic(characteristic, value, writeType) == BluetoothGatt.GATT_SUCCESS
+        } else {
+            characteristic.writeType = writeType
+            characteristic.value = value
+            gatt.writeCharacteristic(characteristic)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun writeDescriptor(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, value: ByteArray): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeDescriptor(descriptor, value) == BluetoothGatt.GATT_SUCCESS
+        } else {
+            descriptor.value = value
+            gatt.writeDescriptor(descriptor)
+        }
+    }
+
+    private val gattCallback = object : BluetoothGattCallback() {
+
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            Log.i(TAG, "Connection state $newState (status $status)")
+            when (newState) {
+                BluetoothProfile.STATE_CONNECTED -> {
+                    _state.value = ConnectionState.CONNECTING
+                    gatt.discoverServices()
+                }
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    finishOperation(null)
+                    if (this@WatchConnection.gatt != null) {
+                        // Still wanted: wait for Android's autoConnect to bring it back.
+                        _state.value = ConnectionState.CONNECTING
+                        gatt.connect()
+                    }
+                }
+            }
+        }
+
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                Log.w(TAG, "Service discovery failed: $status")
+                gatt.disconnect()
+                return
+            }
+            scope.launch {
+                if (enableNotifications(gatt)) {
+                    _state.value = ConnectionState.READY
+                } else {
+                    Log.w(TAG, "Could not enable notifications; is this a K18 watch?")
+                    gatt.disconnect()
+                }
+            }
+        }
+
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            finishOperation(if (status == BluetoothGatt.GATT_SUCCESS) ByteArray(0) else null)
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            finishOperation(if (status == BluetoothGatt.GATT_SUCCESS) ByteArray(0) else null)
+        }
+
+        // Android 13+ delivers the value as a parameter.
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+            status: Int,
+        ) {
+            finishOperation(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
+        }
+
+        // Android 12 and older.
+        @Deprecated("Replaced on Android 13 by the overload with a value parameter")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            finishOperation(if (status == BluetoothGatt.GATT_SUCCESS) characteristic.value else null)
+        }
+
+        // Android 13+.
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+        ) {
+            handleIncoming(characteristic, value)
+        }
+
+        // Android 12 and older.
+        @Deprecated("Replaced on Android 13 by the overload with a value parameter")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            handleIncoming(characteristic, characteristic.value ?: return)
+        }
+    }
+
+    private fun handleIncoming(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+        if (characteristic.uuid != WatchUuids.COMMAND_NOTIFY) return
+        Log.d(TAG, "<- ${value.toHex()}")
+        _incomingPackets.tryEmit(value.copyOf())
+    }
+
+    private companion object {
+        const val TAG = "WatchConnection"
+        const val OPERATION_TIMEOUT_MS = 5_000L
+    }
+}

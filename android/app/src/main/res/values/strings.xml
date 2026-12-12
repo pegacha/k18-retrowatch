@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RetroWatch</string>
+    <string name="notification_forwarder_label">RetroWatch notification forwarding</string>
+    <string name="service_channel_name">Watch connection</string>
+    <string name="service_notification_title">RetroWatch</string>
+    <string name="service_notification_connected">Connected to your watch</string>
+    <string name="service_notification_waiting">Waiting for your watch…</string>
+</resources>

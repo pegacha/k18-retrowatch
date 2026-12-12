@@ -1,0 +1,192 @@
+package io.github.pegacha.retrowatch.ui
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.pegacha.retrowatch.ble.ConnectionState
+import io.github.pegacha.retrowatch.ble.FoundWatch
+import io.github.pegacha.retrowatch.data.Permissions
+import io.github.pegacha.retrowatch.watch.WatchStatus
+import java.time.format.DateTimeFormatter
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainScreen(viewModel: MainViewModel) {
+    val status by viewModel.watchStatus.collectAsStateWithLifecycle()
+    val permissions by viewModel.permissions.collectAsStateWithLifecycle()
+    val scan by viewModel.scan.collectAsStateWithLifecycle()
+
+    Scaffold(topBar = { TopAppBar(title = { Text("RetroWatch") }) }) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            when {
+                !permissions.allGranted -> PermissionsCard(onGranted = viewModel::onResume)
+
+                status.savedAddress == null -> PairingCard(
+                    scan = scan,
+                    onScan = viewModel::startScan,
+                    onPick = viewModel::pair,
+                )
+
+                else -> {
+                    StatusCard(status = status, onRefresh = viewModel::refresh)
+                    ActionsCard(
+                        enabled = status.connection == ConnectionState.READY,
+                        onSyncTime = viewModel::syncTime,
+                        onFindWatch = viewModel::findWatch,
+                        onTestNotification = viewModel::sendTestNotification,
+                    )
+                    NotificationAccessCard(granted = permissions.notificationAccess)
+                    TextButton(onClick = viewModel::forgetWatch) { Text("Forget this watch") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionsCard(onGranted: () -> Unit) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        onGranted()
+    }
+
+    SectionCard(title = "Permissions needed") {
+        Text("RetroWatch needs Bluetooth access to find and talk to your watch, and permission to show a notification while it stays connected.")
+        Button(onClick = { launcher.launch(Permissions.all) }) { Text("Grant permissions") }
+    }
+}
+
+@Composable
+private fun PairingCard(scan: ScanState, onScan: () -> Unit, onPick: (FoundWatch) -> Unit) {
+    SectionCard(title = "Pair your watch") {
+        Text("Wake the watch and make sure no other app is connected to it.")
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onScan, enabled = !scan.isScanning) { Text("Find my watch") }
+            if (scan.isScanning) CircularProgressIndicator()
+        }
+
+        scan.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+        scan.foundWatches.forEach { watch ->
+            Text(
+                text = "${watch.name}  ·  ${watch.address}  ·  ${watch.signalStrength} dBm",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(watch) }
+                    .padding(vertical = 12.dp),
+            )
+        }
+
+        if (!scan.isScanning && scan.foundWatches.isEmpty() && scan.error == null) {
+            Text("No watch found yet.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(status: WatchStatus, onRefresh: () -> Unit) {
+    val timeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+    SectionCard(title = "Watch") {
+        InfoRow("Status", connectionLabel(status.connection))
+        InfoRow("Address", status.savedAddress ?: "-")
+        InfoRow("Firmware", status.deviceInfo?.let { "${it.firmwareVersion} (0x%04X)".format(it.firmwareVersion) } ?: "-")
+        InfoRow("Battery", status.batteryPercent?.let { "$it%" } ?: "-")
+        InfoRow("Steps today", status.activity?.steps?.toString() ?: "-")
+        InfoRow("Clock set to", status.lastTimeSync?.format(timeFormat) ?: "-")
+        OutlinedButton(onClick = onRefresh, enabled = status.connection == ConnectionState.READY) {
+            Text("Refresh")
+        }
+    }
+}
+
+@Composable
+private fun ActionsCard(
+    enabled: Boolean,
+    onSyncTime: () -> Unit,
+    onFindWatch: (Boolean) -> Unit,
+    onTestNotification: () -> Unit,
+) {
+    SectionCard(title = "Try it") {
+        Button(onClick = onSyncTime, enabled = enabled) { Text("Set watch clock to phone time") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onFindWatch(true) }, enabled = enabled) { Text("Vibrate") }
+            OutlinedButton(onClick = { onFindWatch(false) }, enabled = enabled) { Text("Stop") }
+        }
+        OutlinedButton(onClick = onTestNotification, enabled = enabled) { Text("Send test notification") }
+    }
+}
+
+@Composable
+private fun NotificationAccessCard(granted: Boolean) {
+    val context = LocalContext.current
+
+    SectionCard(title = "Notification forwarding") {
+        if (granted) {
+            Text("On. New phone notifications are sent to the watch.")
+        } else {
+            Text("Off. Allow RetroWatch to read notifications so it can forward them to the watch.")
+            Button(onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
+                Text("Open notification access settings")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private fun connectionLabel(state: ConnectionState): String = when (state) {
+    ConnectionState.DISCONNECTED -> "Disconnected"
+    ConnectionState.CONNECTING -> "Connecting…"
+    ConnectionState.READY -> "Connected"
+}

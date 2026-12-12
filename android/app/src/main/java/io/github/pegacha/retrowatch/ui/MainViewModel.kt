@@ -1,0 +1,107 @@
+package io.github.pegacha.retrowatch.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.pegacha.retrowatch.RetroWatchApplication
+import io.github.pegacha.retrowatch.ble.FoundWatch
+import io.github.pegacha.retrowatch.ble.WatchScanner
+import io.github.pegacha.retrowatch.data.Permissions
+import io.github.pegacha.retrowatch.protocol.NotificationType
+import io.github.pegacha.retrowatch.service.WatchService
+import io.github.pegacha.retrowatch.watch.WatchStatus
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class PermissionState(
+    val allGranted: Boolean = false,
+    val notificationAccess: Boolean = false,
+)
+
+data class ScanState(
+    val isScanning: Boolean = false,
+    val foundWatches: List<FoundWatch> = emptyList(),
+    val error: String? = null,
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val watchManager = (application as RetroWatchApplication).watchManager
+    private val scanner = WatchScanner(application)
+    private var scanJob: Job? = null
+
+    val watchStatus: StateFlow<WatchStatus> = watchManager.status
+
+    private val _permissions = MutableStateFlow(PermissionState())
+    val permissions: StateFlow<PermissionState> = _permissions.asStateFlow()
+
+    private val _scan = MutableStateFlow(ScanState())
+    val scan: StateFlow<ScanState> = _scan.asStateFlow()
+
+    /** Call when the screen resumes: permissions may have changed in system settings. */
+    fun onResume() {
+        val context = getApplication<Application>()
+        _permissions.value = PermissionState(
+            allGranted = Permissions.hasAll(context),
+            notificationAccess = Permissions.hasNotificationAccess(context),
+        )
+        if (_permissions.value.allGranted && watchStatus.value.savedAddress != null) {
+            WatchService.start(context)
+        }
+    }
+
+    fun startScan() {
+        scanJob?.cancel()
+        _scan.value = ScanState(isScanning = true)
+
+        scanJob = viewModelScope.launch {
+            withTimeoutOrNull(SCAN_DURATION_MS) {
+                scanner.scan()
+                    .catch { error -> _scan.update { it.copy(error = error.message) } }
+                    .collect { watch -> addFoundWatch(watch) }
+            }
+            _scan.update { it.copy(isScanning = false) }
+        }
+    }
+
+    fun pair(watch: FoundWatch) {
+        scanJob?.cancel()
+        _scan.value = ScanState()
+        watchManager.pair(watch.address)
+        WatchService.start(getApplication())
+    }
+
+    fun forgetWatch() {
+        watchManager.forgetWatch()
+        WatchService.stop(getApplication())
+    }
+
+    fun syncTime() = watchManager.syncTime()
+
+    fun findWatch(enabled: Boolean) = watchManager.findWatch(enabled)
+
+    fun refresh() {
+        watchManager.refreshActivity()
+        watchManager.refreshBattery()
+    }
+
+    fun sendTestNotification() =
+        watchManager.sendNotification(NotificationType.SMS, "RetroWatch: Hello from your phone!")
+
+    private fun addFoundWatch(watch: FoundWatch) {
+        _scan.update { state ->
+            val others = state.foundWatches.filterNot { it.address == watch.address }
+            state.copy(foundWatches = (others + watch).sortedByDescending { it.signalStrength })
+        }
+    }
+
+    private companion object {
+        const val SCAN_DURATION_MS = 15_000L
+    }
+}

@@ -18,3 +18,11 @@ decompiled/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.iml
+.kotlin/
+tools/gradle/

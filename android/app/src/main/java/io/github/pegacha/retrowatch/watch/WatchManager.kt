@@ -1,0 +1,131 @@
+package io.github.pegacha.retrowatch.watch
+
+import android.content.Context
+import android.util.Log
+import io.github.pegacha.retrowatch.ble.ConnectionState
+import io.github.pegacha.retrowatch.ble.WatchConnection
+import io.github.pegacha.retrowatch.data.WatchPreferences
+import io.github.pegacha.retrowatch.protocol.NotificationType
+import io.github.pegacha.retrowatch.protocol.ReplyParser
+import io.github.pegacha.retrowatch.protocol.WatchCommands
+import io.github.pegacha.retrowatch.protocol.WatchReply
+import java.time.LocalDateTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Everything the UI shows about the watch. */
+data class WatchStatus(
+    val savedAddress: String? = null,
+    val connection: ConnectionState = ConnectionState.DISCONNECTED,
+    val deviceInfo: WatchReply.DeviceInfo? = null,
+    val batteryPercent: Int? = null,
+    val activity: WatchReply.ActivitySummary? = null,
+    val lastTimeSync: LocalDateTime? = null,
+)
+
+/**
+ * App-wide owner of the watch connection. The UI, the background service and the
+ * notification forwarder all talk to the watch through this class.
+ */
+class WatchManager(
+    context: Context,
+    private val preferences: WatchPreferences,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val connection = WatchConnection(context.applicationContext, scope)
+
+    private val _status = MutableStateFlow(WatchStatus(savedAddress = preferences.savedWatchAddress))
+    val status: StateFlow<WatchStatus> = _status.asStateFlow()
+
+    init {
+        scope.launch {
+            connection.state.collect { state ->
+                _status.update { it.copy(connection = state) }
+                if (state == ConnectionState.READY) onWatchReady()
+            }
+        }
+        scope.launch {
+            connection.incomingPackets.collect { packet -> handleReply(ReplyParser.parse(packet)) }
+        }
+    }
+
+    /** Pairs the app with a watch and remembers it for next time. */
+    fun pair(address: String) {
+        preferences.savedWatchAddress = address
+        _status.update { WatchStatus(savedAddress = address) }
+        connection.connect(address)
+    }
+
+    /** Connects to the remembered watch, if there is one. */
+    fun connectToSavedWatch() {
+        val address = preferences.savedWatchAddress ?: return
+        if (connection.state.value == ConnectionState.DISCONNECTED) {
+            connection.connect(address)
+        }
+    }
+
+    fun forgetWatch() {
+        connection.disconnect()
+        preferences.savedWatchAddress = null
+        _status.value = WatchStatus()
+    }
+
+    fun disconnect() = connection.disconnect()
+
+    fun syncTime() = send(listOf(WatchCommands.timeSync()))
+
+    fun findWatch(enabled: Boolean) = send(listOf(WatchCommands.findWatch(enabled)))
+
+    fun refreshActivity() = send(listOf(WatchCommands.requestCurrentActivity()))
+
+    fun refreshBattery() {
+        scope.launch {
+            val level = connection.readBatteryLevel()
+            if (level != null) _status.update { it.copy(batteryPercent = level) }
+        }
+    }
+
+    fun sendNotification(type: NotificationType, text: String) =
+        send(WatchCommands.notification(type, text))
+
+    private fun send(packets: List<ByteArray>) {
+        if (connection.state.value != ConnectionState.READY) {
+            Log.d(TAG, "Not connected; dropping ${packets.size} packet(s)")
+            return
+        }
+        scope.launch { connection.write(packets) }
+    }
+
+    /** Runs after every (re)connection: set the clock, then read what the watch reports. */
+    private suspend fun onWatchReady() {
+        connection.write(listOf(WatchCommands.timeSync()))
+        // The watch sometimes drops a reply when commands arrive back to back.
+        delay(COMMAND_SPACING_MS)
+        connection.write(listOf(WatchCommands.requestDeviceInfo()))
+        delay(COMMAND_SPACING_MS)
+        connection.write(listOf(WatchCommands.requestCurrentActivity()))
+        refreshBattery()
+    }
+
+    private fun handleReply(reply: WatchReply) {
+        Log.d(TAG, "Reply: $reply")
+        when (reply) {
+            is WatchReply.TimeEcho -> _status.update { it.copy(lastTimeSync = reply.watchTime) }
+            is WatchReply.DeviceInfo -> _status.update { it.copy(deviceInfo = reply) }
+            is WatchReply.ActivitySummary -> _status.update { it.copy(activity = reply) }
+            else -> Unit // button events and unknown packets are only logged for now
+        }
+    }
+
+    private companion object {
+        const val TAG = "WatchManager"
+        const val COMMAND_SPACING_MS = 500L
+    }
+}

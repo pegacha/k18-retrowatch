@@ -1,0 +1,24 @@
+package io.github.pegacha.retrowatch
+
+import android.app.Application
+import io.github.pegacha.retrowatch.data.WatchPreferences
+import io.github.pegacha.retrowatch.watch.WatchManager
+
+/**
+ * Holds the app-wide objects. Activities and services reach them through
+ * `(application as RetroWatchApplication)`; no dependency-injection framework is used.
+ */
+class RetroWatchApplication : Application() {
+
+    lateinit var preferences: WatchPreferences
+        private set
+
+    lateinit var watchManager: WatchManager
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        preferences = WatchPreferences(this)
+        watchManager = WatchManager(this, preferences)
+    }
+}

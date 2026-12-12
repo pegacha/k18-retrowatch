@@ -1,0 +1,120 @@
+"""Publish the K18 notes from the Obsidian vault to the GitHub wiki.
+
+The vault is the source of truth; the wiki is a read-only copy for people browsing the repo.
+
+Usage (from the K18 folder):
+    python tools/sync_wiki.py                 # sync and push
+    python tools/sync_wiki.py --no-push       # sync and commit only
+
+Conversions applied to each note:
+    - YAML frontmatter is removed (GitHub would render it as a table)
+    - "K18 Overview" becomes the wiki's Home page
+    - Obsidian links [[Page|text]] become GitHub wiki links [[text|Page]]
+    - file names use hyphens instead of spaces, as GitHub wiki expects
+"""
+import argparse
+import re
+import subprocess
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_VAULT_FOLDER = PROJECT_ROOT.parent / "HenriqueNotas" / "K18"
+DEFAULT_WIKI_CHECKOUT = PROJECT_ROOT.parent / "k18-retrowatch.wiki"
+WIKI_REMOTE = "https://github.com/pegacha/k18-retrowatch.wiki.git"
+
+HOME_NOTE = "K18 Overview"
+GENERATED_FILES = {"_Sidebar.md", "_Footer.md"}
+
+FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+OBSIDIAN_LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]")
+
+
+def wiki_page_name(note_name: str) -> str:
+    return "Home" if note_name == HOME_NOTE else note_name
+
+
+def wiki_file_name(note_name: str) -> str:
+    return wiki_page_name(note_name).replace(" ", "-") + ".md"
+
+
+def convert_link(match: re.Match) -> str:
+    target = wiki_page_name(match.group(1).strip())
+    text = match.group(2)
+    if text:
+        return f"[[{text}|{target}]]"
+    if target == "Home":
+        return f"[[{HOME_NOTE}|Home]]"
+    return f"[[{target}]]"
+
+
+def convert_note(markdown: str) -> str:
+    without_frontmatter = FRONTMATTER.sub("", markdown.replace("\r\n", "\n"), count=1)
+    return OBSIDIAN_LINK.sub(convert_link, without_frontmatter)
+
+
+def build_sidebar(note_names: list[str]) -> str:
+    lines = ["**K18 RetroWatch**", "", f"- [[{HOME_NOTE}|Home]]"]
+    for name in sorted(note_names):
+        if name != HOME_NOTE:
+            lines.append(f"- [[{name}]]")
+    return "\n".join(lines) + "\n"
+
+
+FOOTER = "_Published from the project's Obsidian notes by `tools/sync_wiki.py`. Edit the notes, not this page._\n"
+
+
+def run_git(checkout: Path, *args: str) -> str:
+    result = subprocess.run(["git", "-C", str(checkout), *args], check=True, capture_output=True, text=True)
+    return result.stdout
+
+
+def ensure_checkout(checkout: Path) -> None:
+    if (checkout / ".git").exists():
+        run_git(checkout, "pull", "--ff-only")
+    else:
+        subprocess.run(["git", "clone", WIKI_REMOTE, str(checkout)], check=True)
+
+
+def write_pages(vault_folder: Path, checkout: Path) -> None:
+    notes = sorted(vault_folder.glob("*.md"))
+    note_names = [note.stem for note in notes]
+
+    wanted_files = {wiki_file_name(name) for name in note_names} | GENERATED_FILES
+    for existing in checkout.glob("*.md"):
+        if existing.name not in wanted_files:
+            existing.unlink()
+
+    for note in notes:
+        page = convert_note(note.read_text(encoding="utf-8"))
+        (checkout / wiki_file_name(note.stem)).write_text(page, encoding="utf-8", newline="\n")
+
+    (checkout / "_Sidebar.md").write_text(build_sidebar(note_names), encoding="utf-8", newline="\n")
+    (checkout / "_Footer.md").write_text(FOOTER, encoding="utf-8", newline="\n")
+
+
+def commit_and_push(checkout: Path, push: bool) -> None:
+    run_git(checkout, "add", "-A")
+    if not run_git(checkout, "status", "--porcelain").strip():
+        print("Wiki already up to date.")
+        return
+    run_git(checkout, "commit", "-m", "Sync from project notes")
+    print("Committed wiki changes.")
+    if push:
+        run_git(checkout, "push")
+        print("Pushed to GitHub.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT_FOLDER, help="folder with the K18 notes")
+    parser.add_argument("--wiki", type=Path, default=DEFAULT_WIKI_CHECKOUT, help="local clone of the wiki")
+    parser.add_argument("--no-push", action="store_true", help="commit locally but don't push")
+    args = parser.parse_args()
+
+    ensure_checkout(args.wiki)
+    write_pages(args.vault, args.wiki)
+    commit_and_push(args.wiki, push=not args.no_push)
+
+
+if __name__ == "__main__":
+    main()
