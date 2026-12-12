@@ -16,15 +16,36 @@ enum class Opcode(val code: Int) {
     }
 }
 
-/** Notification categories the watch knows; it may show a different icon for each. */
+/**
+ * Notification categories, from the vendor app's CommandManager.MASSAGE_*_ID constants.
+ * The watch may show a different icon for each; which icons this firmware actually has is untested.
+ */
 enum class NotificationType(val code: Int) {
     CALL(1),
     SMS(2),
     WECHAT(3),
     QQ(4),
-    FACEBOOK(5),
-    TWITTER(6),
+    MESSENGER(5),
+    SKYPE(6),
+    TWITTER(7),
     WHATSAPP(8),
+    Q365(9),
+    ANDDO(10),
+    SYSTEM_REMINDER(11),
     INSTAGRAM(12),
+    AMAZON(13),
+    SNAPCHAT(14),
+    GMAIL(15),
     YOUTUBE(16),
+    FACEBOOK(17),
+    LINKEDIN(18),
+    LINE(19),
+    VIMEO(20),
+    PINTEREST(21),
+    KAKAOTALK(23),
+    ZALO(24),
+    TELEGRAM(25),
+
+    /** What the vendor app sends for any other app. */
+    OTHER(100),
 }

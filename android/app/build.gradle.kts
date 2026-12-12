@@ -5,7 +5,9 @@ plugins {
 
 android {
     namespace = "io.github.pegacha.retrowatch"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "io.github.pegacha.retrowatch"

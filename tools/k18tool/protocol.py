@@ -35,20 +35,65 @@ class Opcode(IntEnum):
     NOTIFICATION = 0x12
     MEASUREMENT = 0x14
     HOUR_FORMAT = 0x15
-    MUSIC_CONTROL = 0x33
+    WEATHER = 0x1D
+    WATCH_FACE = 0x25
     DEVICE_NAME = 0x2C
+    MUSIC_CONTROL = 0x33
+
+# A reply whose top bit is set (opcode | 0x80) means the command failed or had no data.
+FAILURE_FLAG = 0x80
+
+
+class WeatherPart(IntEnum):
+    """Second payload byte of a WEATHER packet (byte 1 is always 0)."""
+    CITY = 0
+    NOW = 1
+    FORECAST = 2
+
+
+class WeatherCondition(IntEnum):
+    """Weather icon codes, from the vendor app's WeatherInfoManager.getWeatherCode()."""
+    UNKNOWN = 0
+    SUNNY = 1
+    OVERCAST = 2       # also used for few clouds, calm, windy
+    LIGHT_RAIN = 3     # drizzle, showers, freezing rain
+    RAIN = 4
+    HEAVY_RAIN = 5     # storms
+    THUNDERSTORM = 6
+    SNOW = 7
+    HEAVY_SNOW = 8
+    SLEET = 9          # rain and snow
+    PARTLY_CLOUDY = 10
+    FOG = 12
 
 
 class NotificationType(IntEnum):
+    """From the vendor app's CommandManager.MASSAGE_*_ID constants (22 is unused there)."""
     CALL = 1
     SMS = 2
     WECHAT = 3
     QQ = 4
-    FACEBOOK = 5
-    TWITTER = 6
+    MESSENGER = 5
+    SKYPE = 6
+    TWITTER = 7
     WHATSAPP = 8
+    Q365 = 9
+    ANDDO = 10
+    SYSTEM_REMINDER = 11
     INSTAGRAM = 12
+    AMAZON = 13
+    SNAPCHAT = 14
+    GMAIL = 15
     YOUTUBE = 16
+    FACEBOOK = 17
+    LINKEDIN = 18
+    LINE = 19
+    VIMEO = 20
+    PINTEREST = 21
+    KAKAOTALK = 23
+    ZALO = 24
+    TELEGRAM = 25
+    OTHER = 100       # what the vendor app sends for any other app
 
 
 @dataclass
@@ -59,6 +104,15 @@ class DeviceInfo:
     ble_type: int
     screen_size: int
     supports_custom_dial: bool
+
+
+@dataclass
+class DayForecast:
+    month: int
+    day: int
+    condition: WeatherCondition
+    low_celsius: int
+    high_celsius: int
 
 
 @dataclass
@@ -166,6 +220,83 @@ def build_notification(kind: NotificationType, text: str) -> list[bytes]:
 
 
 # ---------------------------------------------------------------------------
+# Weather (unverified on the watch)
+#
+# The vendor app sends three packets, in this order: city, current weather, forecast.
+# Today's low/high travel in the "now" packet; the forecast packet carries the next 3 days.
+# ---------------------------------------------------------------------------
+
+def encode_temperature(celsius: int) -> int:
+    """Temperatures are sign-and-magnitude: bit 7 set means below zero (-5 °C -> 0x85)."""
+    if celsius < 0:
+        return 0x80 | min(-celsius, 0x7F)
+    return min(celsius, 0x7F)
+
+
+def humidity_comfort_level(humidity_percent: int) -> int:
+    """0 = comfortable (45-65 %) up to 4 = extreme. The vendor app calls this "air quality"."""
+    if 45 < humidity_percent < 65:
+        return 0
+    if humidity_percent < 10 or humidity_percent > 95:
+        return 4
+    if humidity_percent < 20 or humidity_percent > 90:
+        return 3
+    if humidity_percent < 25 or humidity_percent > 85:
+        return 2
+    return 1
+
+
+def build_weather_city(name: str, with_byte_order_mark: bool = True) -> bytes:
+    """City name as UTF-16 big-endian, up to 17 bytes.
+
+    The vendor app adds a FE FF byte-order mark for most languages (Java's "unicode"
+    charset) but not for Chinese. Which one the watch prefers is still to be tested.
+    """
+    encoded = name.encode("utf-16-be")
+    if with_byte_order_mark:
+        encoded = b"\xfe\xff" + encoded
+    return build_packet(Opcode.WEATHER, 0, WeatherPart.CITY, *encoded[:17])
+
+
+def build_weather_now(
+    temperature_celsius: int,
+    condition: WeatherCondition,
+    humidity_percent: int,
+    today: DayForecast,
+) -> bytes:
+    return build_packet(
+        Opcode.WEATHER,
+        0,
+        WeatherPart.NOW,
+        encode_temperature(temperature_celsius),
+        condition,
+        humidity_comfort_level(humidity_percent),
+        encode_temperature(today.low_celsius),
+        encode_temperature(today.high_celsius),
+        humidity_percent,
+    )
+
+
+def build_weather_forecast(next_days: list[DayForecast]) -> bytes:
+    """Forecast for up to 3 days after today, 5 bytes each: month, day, icon, low, high."""
+    payload = []
+    for day in next_days[:3]:
+        payload += [
+            day.month,
+            day.day,
+            day.condition,
+            encode_temperature(day.low_celsius),
+            encode_temperature(day.high_celsius),
+        ]
+    return build_packet(Opcode.WEATHER, 0, WeatherPart.FORECAST, *payload)
+
+
+def build_watch_face_info_request() -> bytes:
+    """Ask which faces the watch has. Read-only; replies are 25 03 ... (one per face)."""
+    return build_packet(Opcode.WATCH_FACE, 3)
+
+
+# ---------------------------------------------------------------------------
 # Reply decoding (watch -> phone)
 # ---------------------------------------------------------------------------
 
@@ -234,6 +365,15 @@ def describe_reply(packet: bytes) -> str:
 
     if opcode == Opcode.MEASUREMENT:
         return f"Measurement: {packet[1:].hex(' ')}"
+
+    if opcode == Opcode.WATCH_FACE and packet[1] == 3:
+        return (
+            f"Watch face: time position {packet[2]}, colour #{packet[3]:02X}{packet[4]:02X}{packet[5]:02X}, "
+            f"type {packet[7]}, number {packet[8]}, pointer type {packet[9]}, index {packet[10]}"
+        )
+
+    if opcode & FAILURE_FLAG:
+        return f"Failed / no data for opcode 0x{opcode & ~FAILURE_FLAG:02X}"
 
     return f"Unhandled opcode 0x{opcode:02X}"
 

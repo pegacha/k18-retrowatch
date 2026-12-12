@@ -1,5 +1,6 @@
 """Interactive console for testing K18 watch features from a PC."""
 import asyncio
+import datetime
 import sys
 
 from bleak.exc import BleakError
@@ -16,6 +17,8 @@ Commands:
   hours [12|24]           set 12/24-hour format (unverified)
   notify <type> <text>    show a notification; types: {types}
   activity                request today's activity data
+  weather <city> <temp>   send a sample weather report (unverified)
+  faceinfo                ask which watch faces the watch has (unverified)
   raw <hex bytes>         send raw bytes, zero-padded to 20 (e.g. "raw 0C")
   help                    show this help
   quit                    disconnect and exit
@@ -53,11 +56,44 @@ def build_packets_for(command: str, arguments: list[str]) -> bytes | list[bytes]
         kind = protocol.NotificationType[arguments[0].upper()]
         return protocol.build_notification(kind, arguments[1])
 
+    if command == "weather":
+        if len(arguments) < 2:
+            raise ValueError("usage: weather Lisboa 17")
+        return build_sample_weather(arguments[0], int(arguments[1]))
+
+    if command == "faceinfo":
+        return protocol.build_watch_face_info_request()
+
     if command == "raw":
         data = bytes.fromhex("".join(arguments))
         return data.ljust(protocol.PACKET_SIZE, b"\x00")
 
     return None
+
+
+def build_sample_weather(city: str, temperature_celsius: int) -> list[bytes]:
+    """Today partly cloudy, then sunny, rain and snow, so each icon can be seen on the watch."""
+    today = datetime.date.today()
+    report_today = protocol.DayForecast(
+        today.month, today.day, protocol.WeatherCondition.PARTLY_CLOUDY,
+        temperature_celsius - 4, temperature_celsius + 3,
+    )
+    upcoming_conditions = [
+        protocol.WeatherCondition.SUNNY,
+        protocol.WeatherCondition.RAIN,
+        protocol.WeatherCondition.SNOW,
+    ]
+    upcoming_days = []
+    for days_ahead, condition in enumerate(upcoming_conditions, start=1):
+        day = today + datetime.timedelta(days=days_ahead)
+        upcoming_days.append(protocol.DayForecast(
+            day.month, day.day, condition, temperature_celsius - 5 - days_ahead, temperature_celsius,
+        ))
+    return [
+        protocol.build_weather_city(city),
+        protocol.build_weather_now(temperature_celsius, protocol.WeatherCondition.PARTLY_CLOUDY, 60, report_today),
+        protocol.build_weather_forecast(upcoming_days),
+    ]
 
 
 async def run_console(watch: Watch) -> None:
