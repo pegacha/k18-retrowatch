@@ -15,8 +15,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,6 +47,13 @@ class WatchManager(
 
     private val _status = MutableStateFlow(WatchStatus(savedAddress = preferences.savedWatchAddress))
     val status: StateFlow<WatchStatus> = _status.asStateFlow()
+
+    private val _replies = MutableSharedFlow<WatchReply>(extraBufferCapacity = 64)
+
+    /** Every decoded packet from the watch, for the classes that react to them (history, phone events). */
+    val replies: SharedFlow<WatchReply> = _replies.asSharedFlow()
+
+    val isConnected: Boolean get() = connection.state.value == ConnectionState.READY
 
     init {
         scope.launch {
@@ -101,6 +111,10 @@ class WatchManager(
     /** For protocol experiments (the debug build's RawCommandReceiver). */
     fun sendRaw(packets: List<ByteArray>) = send(packets)
 
+    /** Sends packets and waits until they are written. Returns false if not connected. */
+    suspend fun sendAndWait(packets: List<ByteArray>): Boolean =
+        isConnected && connection.write(packets)
+
     private fun send(packets: List<ByteArray>) {
         if (connection.state.value != ConnectionState.READY) {
             Log.d(TAG, "Not connected; dropping ${packets.size} packet(s)")
@@ -126,8 +140,10 @@ class WatchManager(
             is WatchReply.TimeEcho -> _status.update { it.copy(lastTimeSync = reply.watchTime) }
             is WatchReply.DeviceInfo -> _status.update { it.copy(deviceInfo = reply) }
             is WatchReply.ActivitySummary -> _status.update { it.copy(activity = reply) }
-            else -> Unit // button events and unknown packets are only logged for now
+            is WatchReply.BatteryLevel -> _status.update { it.copy(batteryPercent = reply.percent) }
+            else -> Unit // handled by the classes listening to [replies]
         }
+        _replies.tryEmit(reply)
     }
 
     private companion object {

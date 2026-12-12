@@ -6,13 +6,19 @@ enum class Opcode(val code: Int) {
     CURRENT_ACTIVITY(0x03),
     FIND_WATCH(0x04),
     BUTTON_EVENT(0x06),
+    BATTERY(0x0B),
     DEVICE_INFO(0x0C),
+    DATA_DAYS(0x0F),
     NOTIFICATION(0x12),
     WEATHER(0x1D),
+    DAY_HISTORY(0x24),
     DEVICE_NAME(0x2C),
     MUSIC_CONTROL(0x33);
 
     companion object {
+        /** A reply with this bit set means the command failed or had no data. */
+        const val FAILURE_FLAG = 0x80
+
         fun fromCode(code: Int): Opcode? = entries.firstOrNull { it.code == code }
     }
 }

@@ -17,6 +17,15 @@ object WatchCommands {
 
     fun requestCurrentActivity(): ByteArray = packet(Opcode.CURRENT_ACTIVITY)
 
+    /** The watch answers with a mask of the days (0 = today) that hold history. */
+    fun requestDataDays(): ByteArray = packet(Opcode.DATA_DAYS)
+
+    /**
+     * One day's history, [daysAgo] = 0 for today. The watch answers with one record per
+     * 15-minute slot that has data, ending with the 23:45 slot, or `A4` if the day is empty.
+     */
+    fun requestDayHistory(daysAgo: Int): ByteArray = packet(Opcode.DAY_HISTORY, daysAgo)
+
     fun findWatch(enabled: Boolean): ByteArray = packet(Opcode.FIND_WATCH, if (enabled) 1 else 0)
 
     /**

@@ -29,28 +29,114 @@ sealed interface WatchReply {
         val deepSleepMinutes: Int,
     ) : WatchReply
 
+    /** Sent by the watch on its own now and then. */
+    data class BatteryLevel(val percent: Int, val charging: Boolean) : WatchReply
+
+    /** Days that hold history, counted back from today (0). */
+    data class DataDays(val daysAgo: List<Int>) : WatchReply
+
+    /** One 15-minute slot of history. Values of 0 mean "nothing measured". */
+    data class HistoryRecord(
+        val slotStart: LocalDateTime,
+        val steps: Int,
+        val distance: Int,
+        val calories: Int,
+        /** One state per minute of the slot, or empty when the watch recorded no sleep. */
+        val sleepByMinute: List<SleepState>,
+        val heartRate: Int,
+        val systolic: Int,
+        val diastolic: Int,
+        val bloodOxygen: Int,
+    ) : WatchReply {
+        /** The watch always ends a day's history with the 23:45 slot. */
+        val isLastOfDay: Boolean get() = slotStart.hour == 23 && slotStart.minute == 45
+    }
+
+    /** The watch's answer of "failed" or "no data" to [opcode]. */
+    data class Failure(val opcode: Int) : WatchReply
+
     data class FindPhone(val start: Boolean) : WatchReply
 
     data object CameraShutter : WatchReply
 
-    data class MusicControl(val key: Int) : WatchReply
+    data class CameraMode(val open: Boolean) : WatchReply
+
+    data class MusicControl(val key: MusicKey?) : WatchReply
 
     data class Unknown(val hex: String) : WatchReply
+}
+
+enum class SleepState { AWAKE, LIGHT, RESTLESS, DEEP }
+
+/** Keys on the watch's music screen, in the order of their codes. */
+enum class MusicKey {
+    PLAY,
+    PAUSE,
+    PREVIOUS,
+    NEXT,
+    VOLUME_UP,
+    VOLUME_DOWN,
+    CAMERA,
+    CALL_VOLUME_UP,
+    CALL_VOLUME_DOWN,
 }
 
 object ReplyParser {
 
     fun parse(packet: ByteArray): WatchReply {
         if (packet.isEmpty()) return WatchReply.Unknown("")
+        val opcodeByte = packet.byteAt(0)
 
-        return when (Opcode.fromCode(packet.byteAt(0))) {
+        return when (Opcode.fromCode(opcodeByte)) {
             Opcode.TIME_SYNC -> WatchReply.TimeEcho(readWatchTime(packet, 1))
             Opcode.DEVICE_INFO -> parseDeviceInfo(packet)
             Opcode.CURRENT_ACTIVITY -> parseActivitySummary(packet)
             Opcode.BUTTON_EVENT -> parseButtonEvent(packet)
-            Opcode.MUSIC_CONTROL -> WatchReply.MusicControl(packet.byteAt(1))
-            else -> WatchReply.Unknown(packet.toHex())
+            Opcode.MUSIC_CONTROL -> WatchReply.MusicControl(MusicKey.entries.getOrNull(packet.byteAt(1)))
+            Opcode.BATTERY -> WatchReply.BatteryLevel(packet.byteAt(1), charging = packet.byteAt(2) == 1)
+            Opcode.DATA_DAYS -> parseDataDays(packet)
+            Opcode.DAY_HISTORY -> parseHistoryRecord(packet)
+            else -> if (opcodeByte and Opcode.FAILURE_FLAG != 0) {
+                WatchReply.Failure(opcodeByte and Opcode.FAILURE_FLAG.inv())
+            } else {
+                WatchReply.Unknown(packet.toHex())
+            }
         }
+    }
+
+    /** Bytes 1-4 form a little-endian bit mask: bit n set means "n days ago has data". */
+    private fun parseDataDays(packet: ByteArray): WatchReply.DataDays {
+        val mask = readLittleEndian(packet, 1, 4).toLong() and 0xFFFFFFFFL
+        return WatchReply.DataDays((0 until 32).filter { day -> mask and (1L shl day) != 0L })
+    }
+
+    private fun parseHistoryRecord(packet: ByteArray) = WatchReply.HistoryRecord(
+        slotStart = readWatchTime(packet, 1),
+        steps = readLittleEndian(packet, 5, 2),
+        distance = readLittleEndian(packet, 7, 2),
+        calories = readLittleEndian(packet, 9, 2),
+        sleepByMinute = parseSleepMinutes(packet.copyOfRange(11, 15)),
+        // Byte 15 is blood sugar on some models; the K18 leaves it 0.
+        heartRate = packet.byteAt(16),
+        systolic = packet.byteAt(17),
+        diastolic = packet.byteAt(18),
+        bloodOxygen = packet.byteAt(19),
+    )
+
+    /**
+     * 2 bits per minute, lowest bits first: 4 minutes in each of the first 3 bytes and 3 in
+     * the last, 15 in all. All zero means no sleep was recorded in this slot.
+     */
+    private fun parseSleepMinutes(bytes: ByteArray): List<SleepState> {
+        if (bytes.all { it.toInt() == 0 }) return emptyList()
+        val states = mutableListOf<SleepState>()
+        bytes.forEachIndexed { index, byte ->
+            val minutesInByte = if (index == bytes.lastIndex) 3 else 4
+            for (minute in 0 until minutesInByte) {
+                states += SleepState.entries[(byte.toInt() shr (2 * minute)) and 0b11]
+            }
+        }
+        return states
     }
 
     private fun parseDeviceInfo(packet: ByteArray) = WatchReply.DeviceInfo(
@@ -75,6 +161,8 @@ object ReplyParser {
     private fun parseButtonEvent(packet: ByteArray): WatchReply = when (packet.byteAt(1)) {
         1 -> WatchReply.FindPhone(start = packet.byteAt(2) == 1)
         2 -> WatchReply.CameraShutter
+        3 -> WatchReply.CameraMode(open = false)
+        4 -> WatchReply.CameraMode(open = true)
         else -> WatchReply.Unknown(packet.toHex())
     }
 

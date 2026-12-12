@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.data.Permissions
+import io.github.pegacha.retrowatch.history.HistoryState
 import io.github.pegacha.retrowatch.protocol.WeatherCondition
 import io.github.pegacha.retrowatch.update.UpdateState
 import io.github.pegacha.retrowatch.watch.WatchStatus
@@ -48,6 +49,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val scan by viewModel.scan.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val updates by viewModel.updates.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
 
     Scaffold(topBar = { TopAppBar(title = { Text("RetroWatch") }) }) { padding ->
         Column(
@@ -69,6 +71,13 @@ fun MainScreen(viewModel: MainViewModel) {
 
                 else -> {
                     StatusCard(status = status, onRefresh = viewModel::refresh)
+                    TodayCard(status = status, history = history)
+                    SleepCard(history = history)
+                    WeekCard(
+                        history = history,
+                        connected = status.connection == ConnectionState.READY,
+                        onSync = viewModel::syncHistory,
+                    )
                     ActionsCard(
                         enabled = status.connection == ConnectionState.READY,
                         onSyncTime = viewModel::syncTime,
@@ -144,13 +153,65 @@ private fun StatusCard(status: WatchStatus, onRefresh: () -> Unit) {
         InfoRow("Address", status.savedAddress ?: "-")
         InfoRow("Firmware", status.deviceInfo?.let { "${it.firmwareVersion} (0x%04X)".format(it.firmwareVersion) } ?: "-")
         InfoRow("Battery", status.batteryPercent?.let { "$it%" } ?: "-")
-        InfoRow("Steps today", status.activity?.steps?.toString() ?: "-")
         InfoRow("Clock set to", status.lastTimeSync?.format(timeFormat) ?: "-")
         OutlinedButton(onClick = onRefresh, enabled = status.connection == ConnectionState.READY) {
             Text("Refresh")
         }
     }
 }
+
+@Composable
+private fun TodayCard(status: WatchStatus, history: HistoryState) {
+    val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+    val activity = status.activity
+    val health = history.latestHealth
+
+    SectionCard(title = "Today") {
+        InfoRow("Steps", activity?.steps?.toString() ?: "-")
+        InfoRow("Distance", activity?.let { "${it.distance} m" } ?: "-")
+        InfoRow("Calories", activity?.let { "${it.calories} kcal" } ?: "-")
+        if (health != null) {
+            Text("Last measured at ${health.time.format(timeFormat)}", style = MaterialTheme.typography.bodySmall)
+            if (health.heartRate > 0) InfoRow("Heart rate", "${health.heartRate} bpm")
+            if (health.systolic > 0) InfoRow("Blood pressure", "${health.systolic}/${health.diastolic}")
+            if (health.bloodOxygen > 0) InfoRow("Blood oxygen", "${health.bloodOxygen}%")
+        }
+    }
+}
+
+@Composable
+private fun SleepCard(history: HistoryState) {
+    val sleep = history.lastNight
+    val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+    SectionCard(title = "Last night") {
+        if (sleep == null) {
+            Text("No sleep recorded. Wear the watch to bed to see it here.")
+            return@SectionCard
+        }
+        InfoRow("Asleep", "${hoursAndMinutes(sleep.asleepMinutes)} (${sleep.start.format(timeFormat)} to ${sleep.end.format(timeFormat)})")
+        InfoRow("Deep", hoursAndMinutes(sleep.deepMinutes))
+        InfoRow("Light", hoursAndMinutes(sleep.lightMinutes))
+        InfoRow("Restless", hoursAndMinutes(sleep.restlessMinutes))
+        InfoRow("Awake", hoursAndMinutes(sleep.awakeMinutes))
+    }
+}
+
+@Composable
+private fun WeekCard(history: HistoryState, connected: Boolean, onSync: () -> Unit) {
+    val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
+    val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+    SectionCard(title = "Steps this week") {
+        history.week.asReversed().forEach { day ->
+            InfoRow(day.date.format(dayFormat), if (day.steps > 0) "${day.steps}" else "-")
+        }
+        InfoRow("Synced from watch", history.lastSynced?.format(timeFormat) ?: "-")
+        OutlinedButton(onClick = onSync, enabled = connected) { Text("Sync now") }
+    }
+}
+
+private fun hoursAndMinutes(minutes: Int): String = "%dh %02dm".format(minutes / 60, minutes % 60)
 
 @Composable
 private fun ActionsCard(

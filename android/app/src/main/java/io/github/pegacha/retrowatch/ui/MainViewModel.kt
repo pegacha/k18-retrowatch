@@ -7,6 +7,7 @@ import io.github.pegacha.retrowatch.RetroWatchApplication
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.ble.WatchScanner
 import io.github.pegacha.retrowatch.data.Permissions
+import io.github.pegacha.retrowatch.history.HistoryState
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.service.WatchService
 import io.github.pegacha.retrowatch.update.UpdateState
@@ -39,12 +40,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val watchManager = (application as RetroWatchApplication).watchManager
     private val weatherUpdater = (application as RetroWatchApplication).weatherUpdater
     private val appUpdater = (application as RetroWatchApplication).appUpdater
+    private val historySync = (application as RetroWatchApplication).historySync
     private val scanner = WatchScanner(application)
     private var scanJob: Job? = null
 
     val watchStatus: StateFlow<WatchStatus> = watchManager.status
     val weather: StateFlow<WeatherState> = weatherUpdater.state
     val updates: StateFlow<UpdateState> = appUpdater.state
+    val history: StateFlow<HistoryState> = historySync.state
 
     private val _permissions = MutableStateFlow(PermissionState())
     val permissions: StateFlow<PermissionState> = _permissions.asStateFlow()
@@ -72,6 +75,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun sendWeatherNow() = weatherUpdater.sendNow()
 
     fun checkForUpdates() = appUpdater.checkNow()
+
+    fun syncHistory() = historySync.syncNow()
 
     fun startScan() {
         scanJob?.cancel()
