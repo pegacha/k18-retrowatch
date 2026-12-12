@@ -16,13 +16,17 @@ enum class Opcode(val code: Int) {
     DATA_DAYS(0x0F),
     NOTIFICATION(0x12),
     HOUR_FORMAT(0x15),
+    AUTO_MEASURE(0x19),
     LANGUAGE(0x1A),
     RAISE_TO_WAKE(0x1B),
     ALARM_LABEL(0x1C),
     WEATHER(0x1D),
     DO_NOT_DISTURB(0x21),
     DAY_HISTORY(0x24),
+    WATER_REMINDERS(0x27),
     DEVICE_NAME(0x2C),
+    BREATHING_REMINDERS(0x31),
+    HEART_RATE_ALARM(0x32),
     MUSIC_CONTROL(0x33);
 
     companion object {

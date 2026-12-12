@@ -1,6 +1,7 @@
 package io.github.pegacha.retrowatch.protocol
 
 import java.time.DayOfWeek
+import java.time.LocalTime
 import java.time.ZonedDateTime
 
 /** Builds the packets the phone sends to the watch. Every packet is [PACKET_SIZE] bytes. */
@@ -17,6 +18,8 @@ object WatchCommands {
     private const val ALARM_PLAIN = 1
     private const val ALARM_WITH_LABEL = 2
     private const val MAX_LABEL_BYTES = 18
+    const val MAX_WATER_REMINDERS = 8
+    const val MAX_BREATHING_REMINDERS = 5
 
     fun requestDeviceInfo(): ByteArray = packet(Opcode.DEVICE_INFO)
 
@@ -72,6 +75,28 @@ object WatchCommands {
     /** Lifting the wrist lights the screen, but only during [window]. */
     fun raiseToWake(enabled: Boolean, window: TimeWindow): ByteArray =
         packet(Opcode.RAISE_TO_WAKE, enabled.toBit(), *window.toBytes())
+
+    /** Up to [MAX_WATER_REMINDERS] "drink water" buzzes a day. */
+    fun waterReminders(reminders: DailyReminders): ByteArray {
+        val times = if (reminders.enabled) reminders.times.take(MAX_WATER_REMINDERS) else emptyList()
+        // Byte 1 is 0 for "set reminders" (1 asks for drinking records instead).
+        return packet(Opcode.WATER_REMINDERS, 0, reminders.enabled.toBit(), *reminderTimes(times))
+    }
+
+    /** Up to [MAX_BREATHING_REMINDERS] "take a breath" buzzes a day. */
+    fun breathingReminders(reminders: DailyReminders): ByteArray {
+        val times = if (reminders.enabled) reminders.times.take(MAX_BREATHING_REMINDERS) else emptyList()
+        // Byte 1 is 1 for "set reminders" (0 asks for breathing records instead).
+        return packet(Opcode.BREATHING_REMINDERS, 1, reminders.enabled.toBit(), *reminderTimes(times))
+    }
+
+    /** Buzz when the measured heart rate goes above [limitBpm]. */
+    fun heartRateAlarm(enabled: Boolean, limitBpm: Int): ByteArray =
+        packet(Opcode.HEART_RATE_ALARM, enabled.toBit(), if (enabled) limitBpm else 0)
+
+    /** Measure heart rate, blood pressure and SpO2 on its own every [intervalMinutes]. */
+    fun autoMeasure(enabled: Boolean, intervalMinutes: Int): ByteArray =
+        packet(Opcode.AUTO_MEASURE, 0, 0, 0, 0, enabled.toBit(), intervalMinutes)
 
     fun hourFormat(twelveHour: Boolean): ByteArray = packet(Opcode.HOUR_FORMAT, twelveHour.toBit())
 
@@ -182,6 +207,10 @@ object WatchCommands {
         humidityPercent < 25 || humidityPercent > 85 -> 2
         else -> 1
     }
+
+    /** Each time as two bytes: hour with the top bit set, then minute. */
+    private fun reminderTimes(times: List<LocalTime>): IntArray =
+        times.sorted().flatMap { listOf(it.hour + 128, it.minute) }.toIntArray()
 
     private fun Boolean.toBit(): Int = if (this) 1 else 0
 

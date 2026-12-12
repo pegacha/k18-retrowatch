@@ -1,6 +1,7 @@
 package io.github.pegacha.retrowatch.settings
 
 import io.github.pegacha.retrowatch.protocol.Alarm
+import io.github.pegacha.retrowatch.protocol.DailyReminders
 import io.github.pegacha.retrowatch.protocol.SedentaryReminder
 import io.github.pegacha.retrowatch.protocol.TimeWindow
 import io.github.pegacha.retrowatch.protocol.UserProfile
@@ -9,6 +10,9 @@ import io.github.pegacha.retrowatch.protocol.WatchLanguage
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.util.Locale
+
+/** A buzz when the measured heart rate goes above [limitBpm]. */
+data class HeartRateAlarm(val enabled: Boolean, val limitBpm: Int)
 
 /** A switch plus the hours it applies to. */
 data class ScheduledSwitch(val enabled: Boolean, val window: TimeWindow)
@@ -26,6 +30,18 @@ data class WatchSettings(
         days = DayOfWeek.entries.toSet(),
     ),
     val disconnectAlert: Boolean = false,
+    val waterReminders: DailyReminders = DailyReminders(
+        enabled = false,
+        times = listOf(8 to 30, 9 to 30, 11 to 0, 12 to 30, 14 to 30, 15 to 30, 18 to 30, 20 to 30)
+            .map { (hour, minute) -> LocalTime.of(hour, minute) },
+    ),
+    val breathingReminders: DailyReminders = DailyReminders(
+        enabled = false,
+        times = listOf(10, 14, 16, 18, 22).map { LocalTime.of(it, 0) },
+    ),
+    val heartRateAlarm: HeartRateAlarm = HeartRateAlarm(enabled = false, limitBpm = 180),
+    /** Heart rate, blood pressure and SpO2 measured every half hour; the vendor app always turned it on. */
+    val autoMeasure: Boolean = true,
     val profile: UserProfile = UserProfile(age = 30, isMale = true, heightCm = 170, weightKg = 70, stepGoal = 8000),
     val alarms: List<Alarm> = List(Alarm.SLOTS) { slot -> Alarm(slot, enabled = false, time = LocalTime.of(7, 0)) },
     /** Use the last alarm for Sleep as Android's next alarm (see SleepAsAndroidAlarm). */
@@ -44,12 +60,17 @@ data class WatchSettings(
         add(WatchCommands.sleepWindow(sleepTracking.enabled, sleepTracking.window))
         add(WatchCommands.sedentaryReminder(sedentaryReminder))
         add(WatchCommands.disconnectAlert(disconnectAlert))
+        add(WatchCommands.waterReminders(waterReminders))
+        add(WatchCommands.breathingReminders(breathingReminders))
+        add(WatchCommands.heartRateAlarm(heartRateAlarm.enabled, heartRateAlarm.limitBpm))
+        add(WatchCommands.autoMeasure(autoMeasure, AUTO_MEASURE_INTERVAL_MINUTES))
         add(WatchCommands.userProfile(profile))
         ownAlarms.forEach { addAll(WatchCommands.alarm(it)) }
     }
 
     companion object {
         const val SLEEP_AS_ANDROID_SLOT = Alarm.SLOTS - 1
+        const val AUTO_MEASURE_INTERVAL_MINUTES = 30
 
         /** The watch language matching the phone's, or English. */
         fun phoneLanguage(): WatchLanguage {

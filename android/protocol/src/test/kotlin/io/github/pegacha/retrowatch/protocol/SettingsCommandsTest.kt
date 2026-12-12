@@ -87,5 +87,35 @@ class SettingsCommandsTest {
         assertEquals("05 01", WatchCommands.disconnectAlert(true).prefixHex(2))
     }
 
+    @Test
+    fun waterRemindersAreSortedWithTheHourTopBitSet() {
+        val reminders = DailyReminders(true, listOf(LocalTime.of(14, 30), LocalTime.of(8, 30)))
+
+        assertEquals("27 00 01 88 1E 8E 1E 00", WatchCommands.waterReminders(reminders).prefixHex(8))
+    }
+
+    @Test
+    fun disabledRemindersSendNoTimes() {
+        val reminders = DailyReminders(false, listOf(LocalTime.of(10, 0)))
+
+        assertEquals("27 00 00 00 00", WatchCommands.waterReminders(reminders).prefixHex(5))
+        assertEquals("31 01 00 00 00", WatchCommands.breathingReminders(reminders).prefixHex(5))
+    }
+
+    @Test
+    fun breathingRemindersKeepAtMostFive() {
+        val times = (8..20 step 2).map { LocalTime.of(it, 0) } // 7 times
+        val packet = WatchCommands.breathingReminders(DailyReminders(true, times))
+
+        assertEquals("31 01 01 88 00 8A 00 8C 00 8E 00 90 00 00", packet.prefixHex(14))
+    }
+
+    @Test
+    fun heartRateAlarmAndAutoMeasure() {
+        assertEquals("32 01 B4", WatchCommands.heartRateAlarm(true, 180).prefixHex(3))
+        assertEquals("32 00 00", WatchCommands.heartRateAlarm(false, 180).prefixHex(3))
+        assertEquals("19 00 00 00 00 01 1E", WatchCommands.autoMeasure(true, 30).prefixHex(7))
+    }
+
     private fun ByteArray.prefixHex(length: Int): String = copyOf(length).toHex()
 }

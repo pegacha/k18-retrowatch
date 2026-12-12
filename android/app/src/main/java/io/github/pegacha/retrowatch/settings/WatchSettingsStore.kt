@@ -3,6 +3,7 @@ package io.github.pegacha.retrowatch.settings
 import android.content.Context
 import androidx.core.content.edit
 import io.github.pegacha.retrowatch.protocol.Alarm
+import io.github.pegacha.retrowatch.protocol.DailyReminders
 import io.github.pegacha.retrowatch.protocol.SedentaryReminder
 import io.github.pegacha.retrowatch.protocol.TimeWindow
 import io.github.pegacha.retrowatch.protocol.UserProfile
@@ -45,6 +46,13 @@ class WatchSettingsStore(context: Context) {
             put("stepGoal", settings.profile.stepGoal)
         })
         put("followSleepAsAndroid", settings.followSleepAsAndroid)
+        put("waterReminders", settings.waterReminders.toJson())
+        put("breathingReminders", settings.breathingReminders.toJson())
+        put("heartRateAlarm", JSONObject().apply {
+            put("enabled", settings.heartRateAlarm.enabled)
+            put("limitBpm", settings.heartRateAlarm.limitBpm)
+        })
+        put("autoMeasure", settings.autoMeasure)
         put("alarms", JSONArray(settings.alarms.map { alarm ->
             JSONObject().apply {
                 put("enabled", alarm.enabled)
@@ -55,7 +63,9 @@ class WatchSettingsStore(context: Context) {
         }))
     }
 
+    /** Settings added after the first version are optional, so older saves still load. */
     private fun fromJson(json: JSONObject): WatchSettings {
+        val defaults = WatchSettings()
         val sedentary = json.getJSONObject("sedentaryReminder")
         val profile = json.getJSONObject("profile")
         val alarms = json.getJSONArray("alarms")
@@ -71,7 +81,13 @@ class WatchSettingsStore(context: Context) {
                 days = sedentary.getJSONArray("days").toDays(),
             ),
             disconnectAlert = json.getBoolean("disconnectAlert"),
-            followSleepAsAndroid = json.optBoolean("followSleepAsAndroid", true),
+            followSleepAsAndroid = json.optBoolean("followSleepAsAndroid", defaults.followSleepAsAndroid),
+            waterReminders = json.optJSONObject("waterReminders")?.toDailyReminders() ?: defaults.waterReminders,
+            breathingReminders = json.optJSONObject("breathingReminders")?.toDailyReminders() ?: defaults.breathingReminders,
+            heartRateAlarm = json.optJSONObject("heartRateAlarm")
+                ?.let { HeartRateAlarm(it.getBoolean("enabled"), it.getInt("limitBpm")) }
+                ?: defaults.heartRateAlarm,
+            autoMeasure = json.optBoolean("autoMeasure", defaults.autoMeasure),
             profile = UserProfile(
                 age = profile.getInt("age"),
                 isMale = profile.getBoolean("isMale"),
@@ -90,6 +106,16 @@ class WatchSettingsStore(context: Context) {
                 )
             },
         )
+    }
+
+    private fun DailyReminders.toJson() = JSONObject().apply {
+        put("enabled", enabled)
+        put("times", JSONArray(times.map { it.toString() }))
+    }
+
+    private fun JSONObject.toDailyReminders(): DailyReminders {
+        val times = getJSONArray("times")
+        return DailyReminders(getBoolean("enabled"), (0 until times.length()).map { LocalTime.parse(times.getString(it)) })
     }
 
     private fun ScheduledSwitch.toJson() = JSONObject().apply {

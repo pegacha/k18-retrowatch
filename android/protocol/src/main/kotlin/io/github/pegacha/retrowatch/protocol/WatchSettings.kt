@@ -29,6 +29,9 @@ data class SedentaryReminder(
     val days: Set<DayOfWeek>,
 )
 
+/** Reminders at set times of the day, e.g. to drink water. */
+data class DailyReminders(val enabled: Boolean, val times: List<LocalTime>)
+
 /** The user's body, which the watch uses for distance and calories, plus the daily step goal. */
 data class UserProfile(
     val age: Int,

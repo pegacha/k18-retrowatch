@@ -39,7 +39,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.pegacha.retrowatch.protocol.Alarm
+import io.github.pegacha.retrowatch.protocol.DailyReminders
 import io.github.pegacha.retrowatch.protocol.TimeWindow
+import io.github.pegacha.retrowatch.protocol.WatchCommands
 import io.github.pegacha.retrowatch.protocol.WatchLanguage
 import io.github.pegacha.retrowatch.settings.ScheduledSwitch
 import io.github.pegacha.retrowatch.settings.WatchSettings
@@ -82,6 +84,7 @@ fun SettingsScreen(
             DisplaySection(draft) { draft = it }
             AlarmsSection(draft) { draft = it }
             RemindersSection(draft) { draft = it }
+            HealthSection(draft) { draft = it }
             ProfileSection(draft) { draft = it }
 
             Button(onClick = { onSave(draft) }, modifier = Modifier.fillMaxWidth()) {
@@ -181,6 +184,62 @@ private fun RemindersSection(settings: WatchSettings, onChange: (WatchSettings) 
         ScheduledSwitchRows("Sleep tracking", settings.sleepTracking) { onChange(settings.copy(sleepTracking = it)) }
         SwitchRow("Buzz when the phone is out of reach", settings.disconnectAlert) {
             onChange(settings.copy(disconnectAlert = it))
+        }
+    }
+}
+
+@Composable
+private fun HealthSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+    val heartRate = settings.heartRateAlarm
+
+    SettingsCard("Health") {
+        DailyRemindersEditor("Drink water", settings.waterReminders, WatchCommands.MAX_WATER_REMINDERS) {
+            onChange(settings.copy(waterReminders = it))
+        }
+        DailyRemindersEditor("Take a breath", settings.breathingReminders, WatchCommands.MAX_BREATHING_REMINDERS) {
+            onChange(settings.copy(breathingReminders = it))
+        }
+        SwitchRow("High heart rate alert", heartRate.enabled) {
+            onChange(settings.copy(heartRateAlarm = heartRate.copy(enabled = it)))
+        }
+        if (heartRate.enabled) {
+            Text("Buzz above:", style = MaterialTheme.typography.bodySmall)
+            ChoiceChips(HEART_RATE_LIMITS, heartRate.limitBpm, label = { "$it bpm" }) {
+                onChange(settings.copy(heartRateAlarm = heartRate.copy(limitBpm = it)))
+            }
+        }
+        SwitchRow("Measure heart rate, blood pressure and SpO₂ every half hour", settings.autoMeasure) {
+            onChange(settings.copy(autoMeasure = it))
+        }
+    }
+}
+
+/** A switch, then the reminder times: tap one to change it, × to remove it, + to add one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DailyRemindersEditor(label: String, reminders: DailyReminders, maxTimes: Int, onChange: (DailyReminders) -> Unit) {
+    SwitchRow(label, reminders.enabled) { onChange(reminders.copy(enabled = it)) }
+    if (!reminders.enabled) return
+
+    FlowRow(verticalArrangement = Arrangement.Center) {
+        reminders.times.sorted().forEach { time ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TimeButton(time) { picked -> onChange(reminders.copy(times = (reminders.times - time + picked).distinct())) }
+                TextButton(onClick = { onChange(reminders.copy(times = reminders.times - time)) }) { Text("×") }
+            }
+        }
+        if (reminders.times.size < maxTimes) {
+            TextButton(onClick = { onChange(reminders.copy(times = reminders.times + LocalTime.NOON)) }) { Text("+ Add") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChoiceChips(choices: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        choices.forEach { choice ->
+            FilterChip(selected = choice == selected, onClick = { onPick(choice) }, label = { Text(label(choice)) })
         }
     }
 }
@@ -307,3 +366,4 @@ private fun languageName(language: WatchLanguage): String {
 
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private const val MAX_ALARM_LABEL_CHARS = 8
+private val HEART_RATE_LIMITS = (90..180 step 10).toList() // the vendor app's choices
