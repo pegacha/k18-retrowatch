@@ -1,7 +1,6 @@
 package io.github.pegacha.retrowatch.ui
 
 import android.content.Intent
-import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.material3.Button
@@ -16,20 +15,17 @@ import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.health.HealthConnectExport
 import io.github.pegacha.retrowatch.health.HealthConnectState
-import io.github.pegacha.retrowatch.update.UpdateState
 import java.time.format.DateTimeFormatter
 
-/** What RetroWatch does on the phone: notifications, Health Connect and its own updates. */
+/** What RetroWatch does on the phone: forwarding notifications and copying data to Health Connect. */
 @Composable
 fun PhoneTab(viewModel: MainViewModel, modifier: Modifier, onChooseNotificationApps: () -> Unit) {
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val healthConnect by viewModel.healthConnect.collectAsStateWithLifecycle()
-    val updates by viewModel.updates.collectAsStateWithLifecycle()
 
     TabContent(modifier) {
         NotificationsSection(permissions.notificationAccess, onChooseNotificationApps)
         HealthConnectSection(healthConnect, onPermissionsChanged = viewModel::onResume)
-        UpdatesSection(updates, permissions.installUpdates, viewModel::checkForUpdates)
     }
 }
 
@@ -70,25 +66,5 @@ private fun HealthConnectSection(healthConnect: HealthConnectState, onPermission
             }
         }
         healthConnect.error?.let { Text("Last copy failed: $it", style = MaterialTheme.typography.bodySmall) }
-    }
-}
-
-@Composable
-private fun UpdatesSection(updates: UpdateState, canInstall: Boolean, onCheckNow: () -> Unit) {
-    val context = LocalContext.current
-    val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
-
-    Section(title = "App updates") {
-        InfoRow("Installed", "build ${updates.installedBuild}")
-        InfoRow("Last checked", updates.lastChecked?.format(timeFormat) ?: "-")
-        Text(updates.message, style = MaterialTheme.typography.bodyMedium)
-        if (!canInstall) {
-            Text("Allow RetroWatch to install apps so it can update itself.")
-            Button(onClick = {
-                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-                context.startActivity(intent)
-            }) { Text("Allow updates") }
-        }
-        OutlinedButton(onClick = onCheckNow) { Text("Check now") }
     }
 }

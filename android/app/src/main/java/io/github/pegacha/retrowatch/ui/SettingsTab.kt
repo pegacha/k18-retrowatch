@@ -1,6 +1,9 @@
 package io.github.pegacha.retrowatch.ui
 
 import android.app.TimePickerDialog
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -40,6 +44,7 @@ import io.github.pegacha.retrowatch.protocol.WatchCommands
 import io.github.pegacha.retrowatch.protocol.WatchLanguage
 import io.github.pegacha.retrowatch.settings.ScheduledSwitch
 import io.github.pegacha.retrowatch.settings.WatchSettings
+import io.github.pegacha.retrowatch.update.UpdateState
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -47,13 +52,15 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * The watch's own settings. Edits stay on the phone until "Save"; the bar offering it only
- * shows while there is something to save.
+ * The watch's settings, then the app's own updates. Watch settings stay on the phone until
+ * "Save"; the bar offering it only shows while there is something to save.
  */
 @Composable
 fun SettingsTab(viewModel: MainViewModel, modifier: Modifier) {
     val saved by viewModel.watchSettings.collectAsStateWithLifecycle()
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
+    val permissions by viewModel.permissions.collectAsStateWithLifecycle()
+    val updates by viewModel.updates.collectAsStateWithLifecycle()
     var draft by remember(saved) { mutableStateOf(saved) }
 
     Column(modifier) {
@@ -70,6 +77,7 @@ fun SettingsTab(viewModel: MainViewModel, modifier: Modifier) {
             RemindersSection(draft) { draft = it }
             HealthSection(draft) { draft = it }
             ProfileSection(draft) { draft = it }
+            UpdatesSection(updates, permissions.installUpdates, viewModel::checkForUpdates)
         }
     }
 }
@@ -261,6 +269,26 @@ private fun ProfileSection(settings: WatchSettings, onChange: (WatchSettings) ->
         NumberField("Height (cm)", profile.heightCm) { onChange(settings.copy(profile = profile.copy(heightCm = it))) }
         NumberField("Weight (kg)", profile.weightKg) { onChange(settings.copy(profile = profile.copy(weightKg = it))) }
         NumberField("Daily step goal", profile.stepGoal) { onChange(settings.copy(profile = profile.copy(stepGoal = it))) }
+    }
+}
+
+@Composable
+private fun UpdatesSection(updates: UpdateState, canInstall: Boolean, onCheckNow: () -> Unit) {
+    val context = LocalContext.current
+    val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+
+    Section(title = "App updates") {
+        InfoRow("Installed", "build ${updates.installedBuild}")
+        InfoRow("Last checked", updates.lastChecked?.format(timeFormat) ?: "-")
+        Text(updates.message, style = MaterialTheme.typography.bodyMedium)
+        if (!canInstall) {
+            Text("Allow RetroWatch to install apps so it can update itself.")
+            Button(onClick = {
+                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                context.startActivity(intent)
+            }) { Text("Allow updates") }
+        }
+        OutlinedButton(onClick = onCheckNow) { Text("Check now") }
     }
 }
 
