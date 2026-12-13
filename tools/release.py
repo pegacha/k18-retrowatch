@@ -45,10 +45,17 @@ def build_apk() -> None:
     run(str(gradle), ":protocol:test", ":app:assembleDebug", "--console=plain", cwd=ANDROID_DIR)
 
 
+def release_notes() -> str:
+    """The last commit's message, without its Co-Authored-By lines."""
+    message = run("git", "log", "-1", "--format=%B")
+    lines = [line for line in message.splitlines() if not line.startswith("Co-Authored-By:")]
+    return "\n".join(lines).strip()
+
+
 def publish(build_number: int) -> None:
     tag = f"build-{build_number}"
     commit = run("git", "rev-parse", "HEAD")
-    notes = run("git", "log", "-1", "--format=%B")
+    notes = release_notes()
     asset = APK_PATH.with_name(f"RetroWatch-{tag}.apk")
     shutil.copyfile(APK_PATH, asset)
 
