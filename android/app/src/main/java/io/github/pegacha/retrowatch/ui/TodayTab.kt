@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.ble.ConnectionState
@@ -39,12 +40,22 @@ private fun ActivitySection(status: WatchStatus, history: HistoryState) {
     val activity = status.activity
     val health = history.latestHealth
 
-    Section(title = "Activity") {
-        InfoRow("Steps", activity?.steps?.toString() ?: "-")
-        InfoRow("Distance", activity?.let { "${it.distance} m" } ?: "-")
-        InfoRow("Calories", activity?.let { "${it.calories} kcal" } ?: "-")
-        if (health != null) {
-            Text("Last measured at ${health.time.format(timeFormat)}", style = MaterialTheme.typography.bodySmall)
+    HighlightCard {
+        Text("Steps today", style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = activity?.steps?.let { "%,d".format(it) } ?: "-",
+            style = MaterialTheme.typography.displayMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = activity?.let { "%.2f km  ·  %d kcal".format(it.distance / 1000.0, it.calories) } ?: "Waiting for the watch",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+
+    if (health != null) {
+        Section(title = "Last measured") {
+            InfoRow("At", health.time.format(timeFormat))
             if (health.heartRate > 0) InfoRow("Heart rate", "${health.heartRate} bpm")
             if (health.systolic > 0) InfoRow("Blood pressure", "${health.systolic}/${health.diastolic}")
             if (health.bloodOxygen > 0) InfoRow("Blood oxygen", "${health.bloodOxygen}%")

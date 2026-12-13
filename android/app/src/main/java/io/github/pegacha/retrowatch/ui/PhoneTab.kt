@@ -63,6 +63,11 @@ private fun HealthConnectSection(healthConnect: HealthConnectState, onPermission
             else -> {
                 Text("On. Watch data is copied after every sync.")
                 InfoRow("Last copied", healthConnect.lastExport?.format(timeFormat) ?: "-")
+                Text(
+                    "To see it in Google Health, open Connections → Partner apps → Sync your favorite health apps there. It reads everything except blood pressure.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         healthConnect.error?.let { Text("Last copy failed: $it", style = MaterialTheme.typography.bodySmall) }
