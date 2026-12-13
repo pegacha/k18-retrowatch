@@ -37,3 +37,6 @@ Needs JDK 17+ and the Android SDK (platform 36). From `android/`:
 .\gradlew :protocol:test        # protocol unit tests, no Android SDK needed
 .\gradlew :app:assembleDebug    # builds app/build/outputs/apk/debug/app-debug.apk
 ```
+
+## Credits
+- App icon: [Casio icons created by juicy_fish - Flaticon](https://www.flaticon.com/free-icons/casio). The drawing is used, recoloured on the app's own background, under the [Flaticon licence](https://www.flaticon.com/legal), which requires this credit. It is not covered by anything else in this repository.

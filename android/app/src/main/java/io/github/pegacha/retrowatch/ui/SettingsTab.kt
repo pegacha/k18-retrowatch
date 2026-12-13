@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.ble.ConnectionState
@@ -80,6 +81,7 @@ fun SettingsTab(viewModel: MainViewModel, modifier: Modifier) {
             HealthSection(draft) { draft = it }
             ProfileSection(draft) { draft = it }
             UpdatesSection(updates, permissions.installUpdates, viewModel::checkForUpdates)
+            AboutSection()
         }
     }
 }
@@ -298,6 +300,29 @@ private fun UpdatesSection(updates: UpdateState, canInstall: Boolean, onCheckNow
         OutlinedButton(onClick = onCheckNow) { Text("Check now") }
     }
 }
+
+/** Credits, including the attribution the app icon's licence requires. */
+@Composable
+private fun AboutSection() {
+    val context = LocalContext.current
+
+    Section(title = "About") {
+        Text("RetroWatch is an unofficial app for the K18 watch. It isn't made by or linked to the watch's maker.")
+        Text(
+            text = ICON_CREDIT,
+            modifier = Modifier.clickable {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ICON_CREDIT_LINK)))
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            textDecoration = TextDecoration.Underline,
+        )
+    }
+}
+
+/** The app icon's credit, worded and linked as Flaticon asks. */
+private const val ICON_CREDIT = "App icon: Casio icons created by juicy_fish - Flaticon"
+private const val ICON_CREDIT_LINK = "https://www.flaticon.com/free-icons/casio"
 
 @Composable
 private fun ScheduledSwitchRows(label: String, value: ScheduledSwitch, onChange: (ScheduledSwitch) -> Unit) {
