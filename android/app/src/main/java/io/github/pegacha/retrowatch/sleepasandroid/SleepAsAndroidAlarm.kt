@@ -51,6 +51,7 @@ class SleepAsAndroidAlarm(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var buzzing: Job? = null
+    private val preferences = appContext.getSharedPreferences("sleep_as_android", Context.MODE_PRIVATE)
 
     private val isRinging: Boolean get() = buzzing?.isActive == true
 
@@ -166,17 +167,27 @@ class SleepAsAndroidAlarm(
         watchManager.sendAndWait(WatchCommands.alarm(alarm))
     }
 
-    /** The phone's next alarm clock, if Sleep as Android set it. */
+    /**
+     * When Sleep as Android will next ring, as far as it can be known. Android only reveals the
+     * soonest alarm of all apps, so the time last seen is remembered: while another app's alarm
+     * comes before it, it is assumed to still be set.
+     */
     private fun nextSleepAsAndroidAlarm(): LocalDateTime? {
-        val alarmManager = appContext.getSystemService(AlarmManager::class.java)
-        val next = alarmManager.nextAlarmClock ?: return null
-        if (next.showIntent?.creatorPackage != PACKAGE) return null
-        return LocalDateTime.ofInstant(Instant.ofEpochMilli(next.triggerTime), ZoneId.systemDefault())
+        val next = appContext.getSystemService(AlarmManager::class.java).nextAlarmClock
+        val time = when {
+            next == null -> null
+            next.showIntent?.creatorPackage == PACKAGE -> next.triggerTime
+            // Had the remembered alarm still been the soonest, Android would be showing it.
+            else -> preferences.getLong(LAST_SEEN_ALARM, 0).takeIf { it > next.triggerTime }
+        }
+        preferences.edit().putLong(LAST_SEEN_ALARM, time ?: 0).apply()
+        return time?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()) }
     }
 
     private companion object {
         const val SLOT = WatchSettings.SLEEP_AS_ANDROID_SLOT
         const val TAG = "SleepAsAndroid"
+        const val LAST_SEEN_ALARM = "last_seen_alarm"
         const val PACKAGE = "com.urbandroid.sleep"
         const val ALARM_STARTED = "com.urbandroid.sleep.alarmclock.ALARM_ALERT_START_AUTO"
         const val ALARM_DISMISSED = "com.urbandroid.sleep.alarmclock.ALARM_ALERT_DISMISS_AUTO"
