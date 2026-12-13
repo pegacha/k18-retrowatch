@@ -130,8 +130,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun findWatch(enabled: Boolean) = watchManager.findWatch(enabled)
 
     fun refresh() {
-        watchManager.refreshActivity()
-        watchManager.refreshBattery()
+        watchManager.refresh()
+        historySync.syncNow()
     }
 
     fun sendTestNotification() =

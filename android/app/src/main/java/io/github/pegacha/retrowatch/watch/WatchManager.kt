@@ -84,6 +84,16 @@ class WatchManager(
         }
     }
 
+    /** Reads the watch's current figures, or if it isn't connected, tries to connect right away. */
+    fun refresh() {
+        if (isConnected) {
+            refreshActivity()
+            refreshBattery()
+        } else {
+            preferences.savedWatchAddress?.let(connection::connectNow)
+        }
+    }
+
     fun forgetWatch() {
         connection.disconnect()
         preferences.savedWatchAddress = null

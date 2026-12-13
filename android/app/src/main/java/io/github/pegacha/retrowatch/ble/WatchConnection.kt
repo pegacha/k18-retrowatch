@@ -65,6 +65,10 @@ class WatchConnection(
     /** The one scheduled reconnection, if any. */
     private var reconnectJob: Job? = null
 
+    /** True from the link coming up until it drops, including while services are being set up. */
+    @Volatile
+    private var linkUp = false
+
     @Volatile
     private var pendingOperation: CompletableDeferred<ByteArray?>? = null
 
@@ -79,11 +83,24 @@ class WatchConnection(
     fun connect(address: String) {
         disconnect()
         this.address = address
-        openConnection(address)
+        openConnection(address, autoConnect = true)
+    }
+
+    /**
+     * Drops whatever attempt is waiting and tries directly, which is quicker than autoConnect.
+     * Does nothing while the link is up. If this attempt fails, autoConnect takes over again.
+     */
+    fun connectNow(address: String) {
+        if (linkUp) return
+        disconnect()
+        this.address = address
+        failedAttempts = 0
+        openConnection(address, autoConnect = false)
     }
 
     fun disconnect() {
         address = null
+        linkUp = false
         reconnectJob?.cancel()
         reconnectJob = null
         gatt?.disconnect()
@@ -184,12 +201,12 @@ class WatchConnection(
         }
     }
 
-    private fun openConnection(address: String) {
+    private fun openConnection(address: String, autoConnect: Boolean) {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
         val device = adapter.getRemoteDevice(address)
 
         _state.value = ConnectionState.CONNECTING
-        gatt = device.connectGatt(context, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        gatt = device.connectGatt(context, autoConnect, gattCallback, BluetoothDevice.TRANSPORT_LE)
     }
 
     /**
@@ -203,7 +220,7 @@ class WatchConnection(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay(waitMs)
-            address?.let { openConnection(it) }
+            address?.let { openConnection(it, autoConnect = true) }
         }
     }
 
@@ -213,10 +230,12 @@ class WatchConnection(
             Log.i(TAG, "Connection state $newState (status $status)")
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    linkUp = true
                     _state.value = ConnectionState.CONNECTING
                     gatt.discoverServices()
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
+                    linkUp = false
                     finishOperation(null)
                     // A dropped connection object is closed, never reused: reusing it piles up
                     // connection requests that all fail together.
