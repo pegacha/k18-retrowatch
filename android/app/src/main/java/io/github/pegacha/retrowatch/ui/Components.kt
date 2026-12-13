@@ -1,5 +1,6 @@
 package io.github.pegacha.retrowatch.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -51,7 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.pegacha.retrowatch.ui.theme.HighlightGradient
@@ -163,16 +164,19 @@ fun TabContent(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
     }
 }
 
-/** A titled group within a tab: the title, then its content in a [Panel]. */
+/** A titled group within a tab: an icon and the title, then its content in a [Panel]. */
 @Composable
-fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun Section(title: String, @DrawableRes icon: Int, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
+        Row(
             modifier = Modifier.padding(start = 8.dp),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val color = MaterialTheme.colorScheme.primary
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = color)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = color)
+        }
         Panel(content = content)
     }
 }
@@ -239,7 +243,7 @@ fun FloatingBar(content: @Composable RowScope.() -> Unit) {
 
 /** One tab in a [FloatingBar]. The selected one sits in an outlined pill. */
 @Composable
-fun RowScope.FloatingBarItem(selected: Boolean, label: String, icon: ImageVector, onClick: () -> Unit) {
+fun RowScope.FloatingBarItem(selected: Boolean, label: String, @DrawableRes icon: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val background by animateColorAsState(if (selected) colors.primaryContainer else Color.Transparent, label = "background")
     val edge by animateColorAsState(if (selected) colors.primary.copy(alpha = 0.6f) else Color.Transparent, label = "edge")
@@ -255,7 +259,7 @@ fun RowScope.FloatingBarItem(selected: Boolean, label: String, icon: ImageVector
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, tint = tint)
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp), tint = tint)
         Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
     }
 }

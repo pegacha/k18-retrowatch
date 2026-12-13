@@ -2,15 +2,20 @@ package io.github.pegacha.retrowatch.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.pegacha.retrowatch.R
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.history.HistoryState
 import io.github.pegacha.retrowatch.protocol.MeasureKind
@@ -41,7 +46,10 @@ private fun ActivitySection(status: WatchStatus, history: HistoryState) {
     val health = history.latestHealth
 
     HighlightCard {
-        Text("Steps today", style = MaterialTheme.typography.labelLarge)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(R.drawable.ic_steps), contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Steps today", style = MaterialTheme.typography.labelLarge)
+        }
         Text(
             text = activity?.steps?.let { "%,d".format(it) } ?: "-",
             style = MaterialTheme.typography.displayMedium,
@@ -54,7 +62,7 @@ private fun ActivitySection(status: WatchStatus, history: HistoryState) {
     }
 
     if (health != null) {
-        Section(title = "Last measured") {
+        Section(title = "Last measured", icon = R.drawable.ic_measured) {
             InfoRow("At", health.time.format(timeFormat))
             if (health.heartRate > 0) InfoRow("Heart rate", "${health.heartRate} bpm")
             if (health.systolic > 0) InfoRow("Blood pressure", "${health.systolic}/${health.diastolic}")
@@ -72,7 +80,7 @@ private fun MeasureSection(
 ) {
     val latest = measurement.latest
 
-    Section(title = "Measure now") {
+    Section(title = "Measure now", icon = R.drawable.ic_measure) {
         if (measurement.running != null) {
             Text("Keep the watch still on your wrist… ${measurement.secondsLeft} s")
             OutlinedButton(onClick = onStop) { Text("Stop") }
@@ -96,7 +104,7 @@ private fun SleepSection(history: HistoryState) {
     val sleep = history.lastNight
     val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-    Section(title = "Last night") {
+    Section(title = "Last night", icon = R.drawable.ic_sleep) {
         if (sleep == null) {
             Text("No sleep recorded. Wear the watch to bed to see it here.")
             return@Section
@@ -114,7 +122,7 @@ private fun WeekSection(history: HistoryState, connected: Boolean, onSync: () ->
     val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
     val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-    Section(title = "Steps this week") {
+    Section(title = "Steps this week", icon = R.drawable.ic_steps) {
         history.week.asReversed().forEach { day ->
             InfoRow(day.date.format(dayFormat), if (day.steps > 0) "${day.steps}" else "-")
         }

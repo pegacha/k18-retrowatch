@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.pegacha.retrowatch.R
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.protocol.Alarm
 import io.github.pegacha.retrowatch.protocol.DailyReminders
@@ -115,7 +116,7 @@ private fun SaveBar(connected: Boolean, onSave: () -> Unit, onDiscard: () -> Uni
 private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     var choosingLanguage by remember { mutableStateOf(false) }
 
-    Section(title = "Display") {
+    Section(title = "Display", icon = R.drawable.ic_display) {
         SwitchRow("12-hour clock", settings.twelveHourClock) { onChange(settings.copy(twelveHourClock = it)) }
         Row(
             modifier = Modifier
@@ -142,7 +143,7 @@ private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) ->
 
 @Composable
 private fun AlarmsSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
-    Section(title = "Alarms") {
+    Section(title = "Alarms", icon = R.drawable.ic_alarms) {
         settings.ownAlarms.forEach { alarm ->
             AlarmEditor(alarm) { changed ->
                 onChange(settings.copy(alarms = settings.alarms.map { if (it.slot == changed.slot) changed else it }))
@@ -189,7 +190,7 @@ private fun AlarmEditor(alarm: Alarm, onChange: (Alarm) -> Unit) {
 private fun RemindersSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val sedentary = settings.sedentaryReminder
 
-    Section(title = "Reminders") {
+    Section(title = "Reminders", icon = R.drawable.ic_reminders) {
         SwitchRow("Move reminder", sedentary.enabled) {
             onChange(settings.copy(sedentaryReminder = sedentary.copy(enabled = it)))
         }
@@ -209,7 +210,7 @@ private fun RemindersSection(settings: WatchSettings, onChange: (WatchSettings) 
 private fun HealthSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val heartRate = settings.heartRateAlarm
 
-    Section(title = "Health") {
+    Section(title = "Health", icon = R.drawable.ic_health) {
         DailyRemindersEditor("Drink water", settings.waterReminders, WatchCommands.MAX_WATER_REMINDERS) {
             onChange(settings.copy(waterReminders = it))
         }
@@ -265,7 +266,7 @@ private fun <T> ChoiceChips(choices: List<T>, selected: T, label: (T) -> String,
 private fun ProfileSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val profile = settings.profile
 
-    Section(title = "You") {
+    Section(title = "You", icon = R.drawable.ic_profile) {
         Text(
             "The watch uses these to work out distance and calories.",
             style = MaterialTheme.typography.bodySmall,
@@ -286,7 +287,7 @@ private fun UpdatesSection(updates: UpdateState, canInstall: Boolean, onCheckNow
     val context = LocalContext.current
     val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-    Section(title = "App updates") {
+    Section(title = "App updates", icon = R.drawable.ic_update) {
         InfoRow("Installed", "build ${updates.installedBuild}")
         InfoRow("Last checked", updates.lastChecked?.format(timeFormat) ?: "-")
         Text(updates.message, style = MaterialTheme.typography.bodyMedium)
@@ -304,25 +305,31 @@ private fun UpdatesSection(updates: UpdateState, canInstall: Boolean, onCheckNow
 /** Credits, including the attribution the app icon's licence requires. */
 @Composable
 private fun AboutSection() {
-    val context = LocalContext.current
-
-    Section(title = "About") {
+    Section(title = "About", icon = R.drawable.ic_about) {
         Text("RetroWatch is an unofficial app for the K18 watch. It isn't made by or linked to the watch's maker.")
-        Text(
-            text = ICON_CREDIT,
-            modifier = Modifier.clickable {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ICON_CREDIT_LINK)))
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            textDecoration = TextDecoration.Underline,
-        )
+        CreditLink(APP_ICON_CREDIT, APP_ICON_CREDIT_LINK)
+        CreditLink(ICONS_CREDIT, ICONS_CREDIT_LINK)
     }
 }
 
-/** The app icon's credit, worded and linked as Flaticon asks. */
-private const val ICON_CREDIT = "App icon: Casio icons created by juicy_fish - Flaticon"
-private const val ICON_CREDIT_LINK = "https://www.flaticon.com/free-icons/casio"
+@Composable
+private fun CreditLink(text: String, url: String) {
+    val context = LocalContext.current
+
+    Text(
+        text = text,
+        modifier = Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        textDecoration = TextDecoration.Underline,
+    )
+}
+
+/** Icon credits, worded as Flaticon asks. The README lists every icon used. */
+private const val APP_ICON_CREDIT = "App icon: Casio icons created by juicy_fish - Flaticon"
+private const val APP_ICON_CREDIT_LINK = "https://www.flaticon.com/free-icons/casio"
+private const val ICONS_CREDIT = "Other icons created by juicy_fish - Flaticon"
+private const val ICONS_CREDIT_LINK = "https://www.flaticon.com/authors/juicy-fish"
 
 @Composable
 private fun ScheduledSwitchRows(label: String, value: ScheduledSwitch, onChange: (ScheduledSwitch) -> Unit) {

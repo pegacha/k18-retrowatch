@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.pegacha.retrowatch.R
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.protocol.WeatherCondition
@@ -41,7 +42,7 @@ fun WatchTab(viewModel: MainViewModel, modifier: Modifier) {
 private fun StatusSection(status: WatchStatus, connected: Boolean, onRefresh: () -> Unit) {
     val timeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-    Section(title = "Connection") {
+    Section(title = "Connection", icon = R.drawable.ic_connection) {
         InfoRow("Status", connectionLabel(status.connection))
         InfoRow("Battery", status.batteryPercent?.let { if (status.charging) "$it%, charging" else "$it%" } ?: "-")
         InfoRow("Firmware", status.deviceInfo?.let { "${it.firmwareVersion} (0x%04X)".format(it.firmwareVersion) } ?: "-")
@@ -58,7 +59,7 @@ private fun ActionsSection(
     onFindWatch: (Boolean) -> Unit,
     onTestNotification: () -> Unit,
 ) {
-    Section(title = "Try it") {
+    Section(title = "Try it", icon = R.drawable.ic_try_it) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { onFindWatch(true) }, enabled = connected) { Text("Vibrate") }
             OutlinedButton(onClick = { onFindWatch(false) }, enabled = connected) { Text("Stop") }
@@ -81,7 +82,7 @@ private fun WeatherSection(
     }
     val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-    Section(title = "Weather") {
+    Section(title = "Weather", icon = R.drawable.ic_weather) {
         if (!locationGranted) {
             Text("Allow approximate location so RetroWatch can send the forecast for where you are. It is updated every hour while the watch is connected.")
             Button(onClick = { launcher.launch(Permissions.location) }) { Text("Allow location") }

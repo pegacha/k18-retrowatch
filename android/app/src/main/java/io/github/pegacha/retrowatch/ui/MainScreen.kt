@@ -2,17 +2,13 @@ package io.github.pegacha.retrowatch.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -26,20 +22,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.pegacha.retrowatch.R
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.watch.WatchStatus
 
 /** The tabs on the floating bar. */
-private enum class Tab(val label: String, val icon: ImageVector) {
-    TODAY("Today", Icons.Filled.Favorite),
-    WATCH("Watch", Icons.Filled.Info),
-    SETTINGS("Settings", Icons.Filled.Settings),
-    PHONE("Phone", Icons.Filled.Phone),
+private enum class Tab(val label: String, @DrawableRes val icon: Int) {
+    TODAY("Today", R.drawable.ic_tab_today),
+    WATCH("Watch", R.drawable.ic_tab_watch),
+    SETTINGS("Settings", R.drawable.ic_tab_settings),
+    PHONE("Phone", R.drawable.ic_tab_phone),
 }
 
 /**
@@ -119,7 +115,7 @@ private fun PermissionsStep(onGranted: () -> Unit) {
         onGranted()
     }
 
-    Section(title = "Permissions needed") {
+    Section(title = "Permissions needed", icon = R.drawable.ic_about) {
         Text("RetroWatch needs Bluetooth access to find and talk to your watch, and permission to show a notification while it stays connected.")
         Button(onClick = { launcher.launch(Permissions.all) }) { Text("Grant permissions") }
     }
@@ -129,7 +125,7 @@ private fun PermissionsStep(onGranted: () -> Unit) {
 private fun PairingStep(viewModel: MainViewModel) {
     val scan by viewModel.scan.collectAsStateWithLifecycle()
 
-    Section(title = "Pair your watch") {
+    Section(title = "Pair your watch", icon = R.drawable.ic_connection) {
         Text("Wake the watch and make sure no other app is connected to it.")
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.pegacha.retrowatch.R
 import io.github.pegacha.retrowatch.health.HealthConnectExport
 import io.github.pegacha.retrowatch.health.HealthConnectState
 import java.time.format.DateTimeFormatter
@@ -33,7 +34,7 @@ fun PhoneTab(viewModel: MainViewModel, modifier: Modifier, onChooseNotificationA
 private fun NotificationsSection(granted: Boolean, onChooseApps: () -> Unit) {
     val context = LocalContext.current
 
-    Section(title = "Notifications") {
+    Section(title = "Notifications", icon = R.drawable.ic_notifications) {
         if (granted) {
             Text("On. New phone notifications are sent to the watch.")
             OutlinedButton(onClick = onChooseApps) { Text("Choose apps") }
@@ -53,7 +54,7 @@ private fun HealthConnectSection(healthConnect: HealthConnectState, onPermission
         PermissionController.createRequestPermissionResultContract(),
     ) { onPermissionsChanged() }
 
-    Section(title = "Health Connect") {
+    Section(title = "Health Connect", icon = R.drawable.ic_health_connect) {
         when {
             !healthConnect.available -> Text("Health Connect isn't available on this phone.")
             !healthConnect.permitted -> {
