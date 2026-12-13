@@ -52,7 +52,7 @@ sealed interface WatchReply {
         val isLastOfDay: Boolean get() = slotStart.hour == 23 && slotStart.minute == 45
     }
 
-    /** A live measurement's latest values, 0 for anything not measured (yet). */
+    /** The values the watch last measured, 0 for anything it never has. */
     data class Measurement(
         val heartRate: Int,
         val systolic: Int,
@@ -103,12 +103,7 @@ object ReplyParser {
             Opcode.MUSIC_CONTROL -> WatchReply.MusicControl(MusicKey.entries.getOrNull(packet.byteAt(1)))
             Opcode.BATTERY -> WatchReply.BatteryLevel(packet.byteAt(1), charging = packet.byteAt(2) == 1)
             Opcode.DATA_DAYS -> parseDataDays(packet)
-            Opcode.MEASURE -> WatchReply.Measurement(
-                heartRate = packet.byteAt(2),
-                systolic = packet.byteAt(3),
-                diastolic = packet.byteAt(4),
-                bloodOxygen = packet.byteAt(5),
-            )
+            Opcode.LIVE_READINGS -> parseLiveReading(packet)
             Opcode.DAY_HISTORY -> parseHistoryRecord(packet)
             else -> if (opcodeByte and Opcode.FAILURE_FLAG != 0) {
                 WatchReply.Failure(opcodeByte and Opcode.FAILURE_FLAG.inv())
@@ -116,6 +111,17 @@ object ReplyParser {
                 WatchReply.Unknown(packet.toHex())
             }
         }
+    }
+
+    /** `38 01 interval hr systolic diastolic spo2`; `38 00` only confirms the stop. */
+    private fun parseLiveReading(packet: ByteArray): WatchReply {
+        if (packet.byteAt(1) != 1) return WatchReply.Unknown(packet.toHex())
+        return WatchReply.Measurement(
+            heartRate = packet.byteAt(3),
+            systolic = packet.byteAt(4),
+            diastolic = packet.byteAt(5),
+            bloodOxygen = packet.byteAt(6),
+        )
     }
 
     /** Bytes 1-4 form a little-endian bit mask: bit n set means "n days ago has data". */

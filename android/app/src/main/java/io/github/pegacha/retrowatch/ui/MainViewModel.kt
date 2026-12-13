@@ -10,7 +10,6 @@ import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.health.HealthConnectState
 import io.github.pegacha.retrowatch.history.HistoryState
 import io.github.pegacha.retrowatch.notifications.NotificationApp
-import io.github.pegacha.retrowatch.protocol.MeasureKind
 import io.github.pegacha.retrowatch.settings.WatchSettings
 import io.github.pegacha.retrowatch.watch.MeasurementState
 import io.github.pegacha.retrowatch.protocol.NotificationType
@@ -94,7 +93,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveWatchSettings(settings: WatchSettings) = settingsSync.save(settings)
 
-    fun startMeasurement(kind: MeasureKind) = liveMeasurement.start(kind)
+    fun startMeasurement() = liveMeasurement.start()
 
     fun stopMeasurement() = liveMeasurement.stop()
 

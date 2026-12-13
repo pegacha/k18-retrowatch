@@ -18,7 +18,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.R
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.history.HistoryState
-import io.github.pegacha.retrowatch.protocol.MeasureKind
 import io.github.pegacha.retrowatch.watch.MeasurementState
 import io.github.pegacha.retrowatch.watch.WatchStatus
 import java.time.format.DateTimeFormatter
@@ -75,21 +74,25 @@ private fun ActivitySection(status: WatchStatus, history: HistoryState) {
 private fun MeasureSection(
     measurement: MeasurementState,
     connected: Boolean,
-    onStart: (MeasureKind) -> Unit,
+    onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
     val latest = measurement.latest
 
     Section(title = "Measure now", icon = R.drawable.ic_measure) {
-        if (measurement.running != null) {
-            Text("Keep the watch still on your wrist… ${measurement.secondsLeft} s")
+        if (measurement.running) {
+            val seconds = measurement.secondsLeft
+            Text(
+                if (latest == null) {
+                    "Keep still. The watch can take a minute and a half to start… $seconds s"
+                } else {
+                    "Measuring… $seconds s"
+                },
+            )
             OutlinedButton(onClick = onStop) { Text("Stop") }
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onStart(MeasureKind.HEART_RATE) }, enabled = connected) { Text("Heart rate") }
-                OutlinedButton(onClick = { onStart(MeasureKind.BLOOD_PRESSURE) }, enabled = connected) { Text("Pressure") }
-                OutlinedButton(onClick = { onStart(MeasureKind.BLOOD_OXYGEN) }, enabled = connected) { Text("SpO₂") }
-            }
+            if (measurement.failed) Text("The watch didn't take a reading. Wear it snugly and try again.")
+            OutlinedButton(onClick = onStart, enabled = connected) { Text("Measure") }
         }
         if (latest != null) {
             if (latest.heartRate > 0) InfoRow("Heart rate", "${latest.heartRate} bpm")

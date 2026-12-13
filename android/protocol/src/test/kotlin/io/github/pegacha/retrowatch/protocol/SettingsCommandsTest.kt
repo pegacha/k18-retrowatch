@@ -115,6 +115,7 @@ class SettingsCommandsTest {
         assertEquals("32 01 B4", WatchCommands.heartRateAlarm(true, 180).prefixHex(3))
         assertEquals("32 00 00", WatchCommands.heartRateAlarm(false, 180).prefixHex(3))
         assertEquals("19 00 00 00 00 01 1E", WatchCommands.autoMeasure(true, 30).prefixHex(7))
+        assertEquals("38 01 05", WatchCommands.liveReadings(true, 5).prefixHex(3))
     }
 
     private fun ByteArray.prefixHex(length: Int): String = copyOf(length).toHex()

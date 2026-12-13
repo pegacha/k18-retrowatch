@@ -41,14 +41,6 @@ data class UserProfile(
     val stepGoal: Int,
 )
 
-/** What a live measurement measures, with the vendor app's codes. */
-enum class MeasureKind(val code: Int) {
-    STOP(0),
-    HEART_RATE(1),
-    BLOOD_PRESSURE(2),
-    BLOOD_OXYGEN(4),
-}
-
 /** Menu languages, with the codes the vendor app sends. */
 enum class WatchLanguage(val code: Int, val languageTag: String) {
     ENGLISH(0, "en"),

@@ -58,8 +58,8 @@ class HistoryParserTest {
 
     @Test
     fun parsesLiveMeasurement() {
-        // Layout from the vendor app's measure screens; not yet captured from the K18.
-        assertEquals(WatchReply.Measurement(72, 120, 80, 97), ReplyParser.parse(bytes("14 01 48 78 50 61")))
+        // Captured from the K18 while it was measuring.
+        assertEquals(WatchReply.Measurement(70, 110, 69, 98), ReplyParser.parse(bytes("38 01 05 46 6E 45 62")))
     }
 
     @Test

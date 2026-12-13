@@ -62,7 +62,7 @@ class RetroWatchApplication : Application() {
         historySync = HistorySync(watchManager, historyStore)
         healthConnectExport = HealthConnectExport(this, historyStore, historySync.state)
         settingsSync = WatchSettingsSync(watchManager, WatchSettingsStore(this))
-        liveMeasurement = LiveMeasurement(watchManager)
+        liveMeasurement = LiveMeasurement(watchManager, settingsSync)
         notificationApps = NotificationApps(this)
         sleepAsAndroidAlarm = SleepAsAndroidAlarm(this, watchManager, settingsSync)
         watchEventHandler = WatchEventHandler(this, watchManager, sleepAsAndroidAlarm)

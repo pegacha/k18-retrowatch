@@ -1,8 +1,10 @@
 package io.github.pegacha.retrowatch.watch
 
-import io.github.pegacha.retrowatch.protocol.MeasureKind
+import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.protocol.WatchCommands
 import io.github.pegacha.retrowatch.protocol.WatchReply
+import io.github.pegacha.retrowatch.settings.WatchSettings
+import io.github.pegacha.retrowatch.settings.WatchSettingsSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -11,50 +13,73 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What the "Measure now" card shows. */
 data class MeasurementState(
-    val running: MeasureKind? = null,
+    val running: Boolean = false,
     val secondsLeft: Int = 0,
     val latest: WatchReply.Measurement? = null,
+    /** The last run ended without the watch taking a reading. */
+    val failed: Boolean = false,
 )
 
 /**
- * Runs one measurement on the watch at a time: starts it, shows the values as the watch
- * sends them, and stops it after a minute, as the vendor app did.
+ * Has the watch take a reading now. The K18 ignores the vendor app's measure command, so this
+ * shortens its automatic measuring to every minute and asks it to report its latest values
+ * every few seconds. Those are the old ones until the watch has measured.
  */
-class LiveMeasurement(private val watchManager: WatchManager) {
-
+class LiveMeasurement(
+    private val watchManager: WatchManager,
+    private val settingsSync: WatchSettingsSync,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var timer: Job? = null
+
+    /** The values the watch held before this run. */
+    private var stored: WatchReply.Measurement? = null
+
+    /** The watch still has to be given its own auto measure setting back. */
+    private var restorePending = false
 
     private val _state = MutableStateFlow(MeasurementState())
     val state: StateFlow<MeasurementState> = _state.asStateFlow()
 
     init {
         scope.launch {
-            watchManager.replies.collect { reply ->
-                if (reply is WatchReply.Measurement && _state.value.running != null) {
-                    _state.update { it.copy(latest = reply) }
+            watchManager.replies.filterIsInstance<WatchReply.Measurement>().collect(::onReading)
+        }
+        scope.launch {
+            watchManager.status
+                .map { it.connection }
+                .distinctUntilChanged()
+                .collectLatest { connection ->
+                    if (connection != ConnectionState.READY) return@collectLatest
+                    delay(AFTER_CONNECT_DELAY_MS) // after the settings, which also set the interval
+                    if (_state.value.running) startOnWatch() else if (restorePending) restoreWatch()
                 }
-            }
         }
     }
 
-    fun start(kind: MeasureKind) {
+    fun start() {
         timer?.cancel()
-        _state.value = MeasurementState(running = kind, secondsLeft = DURATION_SECONDS)
+        stored = null
+        _state.value = MeasurementState(running = true, secondsLeft = DURATION_SECONDS)
         timer = scope.launch {
-            if (!watchManager.sendAndWait(listOf(WatchCommands.measure(kind)))) {
-                _state.update { it.copy(running = null) }
+            if (!startOnWatch()) {
+                _state.value = MeasurementState()
                 return@launch
             }
-            for (secondsLeft in DURATION_SECONDS - 1 downTo 0) {
+            while (_state.value.secondsLeft > 0) {
                 delay(1_000)
-                _state.update { it.copy(secondsLeft = secondsLeft) }
+                _state.update { it.copy(secondsLeft = it.secondsLeft - 1) }
             }
+            _state.update { it.copy(failed = it.latest == null) }
             stop()
         }
     }
@@ -62,11 +87,54 @@ class LiveMeasurement(private val watchManager: WatchManager) {
     fun stop() {
         timer?.cancel()
         timer = null
-        _state.update { it.copy(running = null, secondsLeft = 0) }
-        scope.launch { watchManager.sendAndWait(listOf(WatchCommands.measure(MeasureKind.STOP))) }
+        _state.update { it.copy(running = false, secondsLeft = 0) }
+        scope.launch { restoreWatch() }
+    }
+
+    private fun onReading(reading: WatchReply.Measurement) {
+        if (!_state.value.running || reading.heartRate == 0) return
+        val old = stored
+        if (old == null) {
+            stored = reading
+            return
+        }
+        _state.update {
+            when {
+                it.latest != null -> it.copy(latest = reading)
+                reading == old -> it
+                // The sensor has started; give the values a little time to settle.
+                else -> it.copy(latest = reading, secondsLeft = minOf(it.secondsLeft, SETTLE_SECONDS))
+            }
+        }
+    }
+
+    private suspend fun startOnWatch(): Boolean {
+        restorePending = true
+        return watchManager.sendAndWait(
+            listOf(
+                WatchCommands.autoMeasure(true, MEASURE_INTERVAL_MINUTES),
+                WatchCommands.liveReadings(true, REPORT_INTERVAL_SECONDS),
+            ),
+        )
+    }
+
+    private suspend fun restoreWatch() {
+        val autoMeasure = settingsSync.settings.value.autoMeasure
+        val restored = watchManager.sendAndWait(
+            listOf(
+                WatchCommands.liveReadings(false),
+                WatchCommands.autoMeasure(autoMeasure, WatchSettings.AUTO_MEASURE_INTERVAL_MINUTES),
+            ),
+        )
+        if (restored) restorePending = false
     }
 
     private companion object {
-        const val DURATION_SECONDS = 60
+        /** The watch starts within a minute and a half; see [SETTLE_SECONDS] for after that. */
+        const val DURATION_SECONDS = 120
+        const val SETTLE_SECONDS = 30
+        const val MEASURE_INTERVAL_MINUTES = 1
+        const val REPORT_INTERVAL_SECONDS = 5
+        const val AFTER_CONNECT_DELAY_MS = 8_000L
     }
 }

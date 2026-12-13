@@ -15,7 +15,6 @@ enum class Opcode(val code: Int) {
     ALARM(0x0D),
     DATA_DAYS(0x0F),
     NOTIFICATION(0x12),
-    MEASURE(0x14),
     HOUR_FORMAT(0x15),
     AUTO_MEASURE(0x19),
     LANGUAGE(0x1A),
@@ -28,7 +27,8 @@ enum class Opcode(val code: Int) {
     DEVICE_NAME(0x2C),
     BREATHING_REMINDERS(0x31),
     HEART_RATE_ALARM(0x32),
-    MUSIC_CONTROL(0x33);
+    MUSIC_CONTROL(0x33),
+    LIVE_READINGS(0x38);
 
     companion object {
         /** A reply with this bit set means the command failed or had no data. */
