@@ -1,6 +1,7 @@
 package io.github.pegacha.retrowatch.ble
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -8,28 +9,32 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
 import io.github.pegacha.retrowatch.protocol.WatchUuids
 import io.github.pegacha.retrowatch.protocol.toHex
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class ConnectionState { DISCONNECTED, CONNECTING, READY }
+enum class ConnectionState { DISCONNECTED, BLUETOOTH_OFF, CONNECTING, READY }
 
 /**
  * A GATT connection to one watch.
@@ -77,6 +82,35 @@ class WatchConnection(
     private var failedAttempts = 0
 
     /**
+     * Android doesn't report a dropped link when Bluetooth is switched off, so this follows the
+     * switch itself: it closes the link when Bluetooth goes off and reconnects when it's back.
+     */
+    private val bluetoothSwitch = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    Log.i(TAG, "Bluetooth switched off")
+                    closeLink(ConnectionState.BLUETOOTH_OFF)
+                }
+                BluetoothAdapter.STATE_ON -> {
+                    Log.i(TAG, "Bluetooth switched on")
+                    failedAttempts = 0
+                    address?.let { openConnection(it, autoConnect = false) }
+                }
+            }
+        }
+    }
+
+    init {
+        ContextCompat.registerReceiver(
+            context,
+            bluetoothSwitch,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    /**
      * Connects with autoConnect, so Android reconnects by itself whenever the watch comes back
      * into range. The first connection can take a few seconds longer because of this.
      */
@@ -100,14 +134,26 @@ class WatchConnection(
 
     fun disconnect() {
         address = null
+        closeLink(ConnectionState.DISCONNECTED)
+    }
+
+    /** Ends the current link and any planned reconnection, and reports [newState]. */
+    private fun closeLink(newState: ConnectionState) {
         linkUp = false
         reconnectJob?.cancel()
         reconnectJob = null
-        gatt?.disconnect()
-        gatt?.close()
+        gatt?.let { link ->
+            // Fails if the Bluetooth service has already stopped; the link is gone then anyway.
+            try {
+                link.disconnect()
+                link.close()
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Closing the link failed", e)
+            }
+        }
         gatt = null
         pendingOperation?.complete(null)
-        _state.value = ConnectionState.DISCONNECTED
+        _state.value = newState
     }
 
     /** Writes packets to the command characteristic, one after another. */
@@ -157,7 +203,14 @@ class WatchConnection(
         val result = CompletableDeferred<ByteArray?>()
         pendingOperation = result
 
-        if (!start(currentGatt)) {
+        // Android throws if its Bluetooth service stopped meanwhile, as when Bluetooth is switched off.
+        val started = try {
+            start(currentGatt)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "GATT operation failed", e)
+            false
+        }
+        if (!started) {
             pendingOperation = null
             return@withLock null
         }
@@ -203,6 +256,11 @@ class WatchConnection(
 
     private fun openConnection(address: String, autoConnect: Boolean) {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (!adapter.isEnabled) {
+            // Picked up again when Bluetooth is switched on.
+            _state.value = ConnectionState.BLUETOOTH_OFF
+            return
+        }
         val device = adapter.getRemoteDevice(address)
 
         _state.value = ConnectionState.CONNECTING

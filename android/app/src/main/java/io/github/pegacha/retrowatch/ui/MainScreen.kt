@@ -147,6 +147,7 @@ private fun ConnectionPill(status: WatchStatus) {
         }
         ConnectionState.CONNECTING -> StatusPill("Connecting", dotColor = colors.secondary)
         ConnectionState.DISCONNECTED -> StatusPill("Offline", dotColor = colors.error)
+        ConnectionState.BLUETOOTH_OFF -> StatusPill("Bluetooth off", dotColor = colors.error)
     }
 }
 

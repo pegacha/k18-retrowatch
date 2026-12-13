@@ -105,6 +105,7 @@ private fun conditionLabel(condition: WeatherCondition): String =
 
 private fun connectionLabel(state: ConnectionState): String = when (state) {
     ConnectionState.DISCONNECTED -> "Disconnected"
+    ConnectionState.BLUETOOTH_OFF -> "Bluetooth is off"
     ConnectionState.CONNECTING -> "Connecting…"
     ConnectionState.READY -> "Connected"
 }
