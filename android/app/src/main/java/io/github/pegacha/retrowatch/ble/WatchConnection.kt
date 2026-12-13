@@ -15,6 +15,7 @@ import io.github.pegacha.retrowatch.protocol.WatchUuids
 import io.github.pegacha.retrowatch.protocol.toHex
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +58,13 @@ class WatchConnection(
     private var gatt: BluetoothGatt? = null
     private val operationLock = Mutex()
 
+    /** The watch to stay connected to, or null after [disconnect]. */
+    @Volatile
+    private var address: String? = null
+
+    /** The one scheduled reconnection, if any. */
+    private var reconnectJob: Job? = null
+
     @Volatile
     private var pendingOperation: CompletableDeferred<ByteArray?>? = null
 
@@ -70,14 +78,14 @@ class WatchConnection(
      */
     fun connect(address: String) {
         disconnect()
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
-        val device = adapter.getRemoteDevice(address)
-
-        _state.value = ConnectionState.CONNECTING
-        gatt = device.connectGatt(context, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        this.address = address
+        openConnection(address)
     }
 
     fun disconnect() {
+        address = null
+        reconnectJob?.cancel()
+        reconnectJob = null
         gatt?.disconnect()
         gatt?.close()
         gatt = null
@@ -88,7 +96,7 @@ class WatchConnection(
     /** Writes packets to the command characteristic, one after another. */
     suspend fun write(packets: List<ByteArray>): Boolean {
         for (packet in packets) {
-            val written = runOperation { gatt ->
+            val written = runOperation(gatt) { gatt ->
                 val characteristic = commandCharacteristic(gatt) ?: return@runOperation false
                 Log.d(TAG, "-> ${packet.toHex()}")
                 writeCharacteristic(gatt, characteristic, packet)
@@ -100,7 +108,7 @@ class WatchConnection(
 
     /** Battery percentage from the standard Battery Service, or null if it can't be read. */
     suspend fun readBatteryLevel(): Int? {
-        val value = runOperation { gatt ->
+        val value = runOperation(gatt) { gatt ->
             val characteristic = gatt.getService(WatchUuids.BATTERY_SERVICE)
                 ?.getCharacteristic(WatchUuids.BATTERY_LEVEL)
                 ?: return@runOperation false
@@ -116,16 +124,19 @@ class WatchConnection(
         val descriptor = characteristic.getDescriptor(WatchUuids.CLIENT_CHARACTERISTIC_CONFIG) ?: return false
 
         gatt.setCharacteristicNotification(characteristic, true)
-        val written = runOperation { writeDescriptor(it, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
+        val written = runOperation(gatt) { writeDescriptor(it, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
         return written != null
     }
 
     /**
-     * Starts one GATT operation and waits for its callback. [start] returns false if Android
-     * refused to start it. Returns the callback's value, or null on failure or timeout.
+     * Starts one GATT operation on [target] and waits for its callback. [start] returns false if
+     * Android refused to start it. Returns the callback's value, or null on failure or timeout.
+     *
+     * The connection is passed in rather than read from [gatt] because, when the link is still up,
+     * Android can report the connection before connectGatt() has returned and [gatt] is set.
      */
-    private suspend fun runOperation(start: (BluetoothGatt) -> Boolean): ByteArray? = operationLock.withLock {
-        val currentGatt = gatt ?: return@withLock null
+    private suspend fun runOperation(target: BluetoothGatt?, start: (BluetoothGatt) -> Boolean): ByteArray? = operationLock.withLock {
+        val currentGatt = target ?: return@withLock null
         val result = CompletableDeferred<ByteArray?>()
         pendingOperation = result
 
@@ -173,13 +184,26 @@ class WatchConnection(
         }
     }
 
-    private fun reconnectAfterBackoff(gatt: BluetoothGatt) {
+    private fun openConnection(address: String) {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        val device = adapter.getRemoteDevice(address)
+
+        _state.value = ConnectionState.CONNECTING
+        gatt = device.connectGatt(context, true, gattCallback, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    /**
+     * Opens a fresh connection after a wait that grows with each failure in a row. Only one
+     * reconnection is ever scheduled: a new one replaces the old.
+     */
+    private fun reconnectAfterBackoff() {
         val waitMs = minOf(FIRST_RETRY_DELAY_MS shl minOf(failedAttempts, 5), MAX_RETRY_DELAY_MS)
         failedAttempts++
         Log.i(TAG, "Reconnecting in $waitMs ms")
-        scope.launch {
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
             delay(waitMs)
-            if (this@WatchConnection.gatt === gatt) gatt.connect()
+            address?.let { openConnection(it) }
         }
     }
 
@@ -194,11 +218,15 @@ class WatchConnection(
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     finishOperation(null)
+                    // A dropped connection object is closed, never reused: reusing it piles up
+                    // connection requests that all fail together.
+                    gatt.close()
                     if (this@WatchConnection.gatt === gatt) {
-                        // Still wanted: reconnect, waiting longer after each failure so a
-                        // connection that keeps dropping straight away doesn't spin.
-                        _state.value = ConnectionState.CONNECTING
-                        reconnectAfterBackoff(gatt)
+                        this@WatchConnection.gatt = null
+                        if (address != null) {
+                            _state.value = ConnectionState.CONNECTING
+                            reconnectAfterBackoff()
+                        }
                     }
                 }
             }
