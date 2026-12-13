@@ -1,8 +1,8 @@
-"""Publish the K18 notes from the Obsidian vault to the GitHub wiki.
+"""Publish the KW18 notes from the Obsidian vault to the GitHub wiki.
 
 The vault is the source of truth; the wiki is a read-only copy for people browsing the repo.
 
-Usage (from the K18 folder):
+Usage (from the repo folder):
     python tools/sync_wiki.py                 # sync and push
     python tools/sync_wiki.py --no-push       # sync and commit only
 
@@ -11,7 +11,7 @@ location of anyone's notes stays off GitHub.
 
 Conversions applied to each note:
     - YAML frontmatter is removed (GitHub would render it as a table)
-    - "K18 Overview" becomes the wiki's Home page
+    - "KW18 Overview" becomes the wiki's Home page
     - Obsidian links [[Page|text]] become GitHub wiki links [[text|Page]]
     - file names use hyphens instead of spaces, as GitHub wiki expects
 """
@@ -22,10 +22,10 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 VAULT_PATH_FILE = PROJECT_ROOT / ".vault-path"
-DEFAULT_WIKI_CHECKOUT = PROJECT_ROOT.parent / "k18-retrowatch.wiki"
-WIKI_REMOTE = "https://github.com/pegacha/k18-retrowatch.wiki.git"
+DEFAULT_WIKI_CHECKOUT = PROJECT_ROOT.parent / "kw18-retrowatch.wiki"
+WIKI_REMOTE = "https://github.com/pegacha/kw18-retrowatch.wiki.git"
 
-HOME_NOTE = "K18 Overview"
+HOME_NOTE = "KW18 Overview"
 GENERATED_FILES = {"_Sidebar.md", "_Footer.md"}
 
 FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
@@ -56,7 +56,7 @@ def convert_note(markdown: str) -> str:
 
 
 def build_sidebar(note_names: list[str]) -> str:
-    lines = ["**K18 RetroWatch**", "", f"- [[{HOME_NOTE}|Home]]"]
+    lines = ["**KW18 RetroWatch**", "", f"- [[{HOME_NOTE}|Home]]"]
     for name in sorted(note_names):
         if name != HOME_NOTE:
             lines.append(f"- [[{name}]]")
@@ -115,7 +115,7 @@ def saved_vault_folder() -> Path | None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--vault", type=Path, default=saved_vault_folder(), help="folder with the K18 notes")
+    parser.add_argument("--vault", type=Path, default=saved_vault_folder(), help="folder with the KW18 notes")
     parser.add_argument("--wiki", type=Path, default=DEFAULT_WIKI_CHECKOUT, help="local clone of the wiki")
     parser.add_argument("--no-push", action="store_true", help="commit locally but don't push")
     args = parser.parse_args()

@@ -1,4 +1,4 @@
-"""Interactive console for testing K18 watch features from a PC."""
+"""Interactive console for testing KW18 watch features from a PC."""
 import asyncio
 import datetime
 import sys

@@ -13,7 +13,7 @@ val buildNumber = providers.exec { commandLine("git", "rev-list", "--count", "HE
 // Signing key kept outside the repo (see the Android App note). Without it, builds use the
 // default debug key, which can't update a copy installed from a GitHub release.
 val signingProperties = Properties().apply {
-    val file = rootProject.file("../../k18-signing/keystore.properties")
+    val file = rootProject.file("../../kw18-signing/keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
 

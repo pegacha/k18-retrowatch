@@ -64,7 +64,7 @@ class HealthConnectExport(
     private val preferences = appContext.getSharedPreferences("health_connect", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val exportLock = Mutex()
-    private val watch = Device(type = Device.TYPE_WATCH, manufacturer = null, model = "K18")
+    private val watch = Device(type = Device.TYPE_WATCH, manufacturer = null, model = "KW18")
 
     private val _state = MutableStateFlow(HealthConnectState())
     val state: StateFlow<HealthConnectState> = _state.asStateFlow()

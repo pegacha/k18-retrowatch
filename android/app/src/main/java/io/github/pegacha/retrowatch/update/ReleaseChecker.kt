@@ -55,7 +55,7 @@ class ReleaseChecker {
     }
 
     private companion object {
-        const val LATEST_RELEASE_URL = "https://api.github.com/repos/pegacha/k18-retrowatch/releases/latest"
+        const val LATEST_RELEASE_URL = "https://api.github.com/repos/pegacha/kw18-retrowatch/releases/latest"
         const val TAG_PREFIX = "build-"
         const val TIMEOUT_MS = 20_000
     }

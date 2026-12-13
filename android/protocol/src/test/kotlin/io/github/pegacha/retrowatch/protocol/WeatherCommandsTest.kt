@@ -4,7 +4,7 @@ import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Expected bytes match what the PC tool (k18tool) builds for the same report. */
+/** Expected bytes match what the PC tool (kw18tool) builds for the same report. */
 class WeatherCommandsTest {
 
     private val today = LocalDate.of(2026, 12, 12)

@@ -7,7 +7,7 @@ Usage (from the project root):
     python tools/release.py
 
 Needs: a clean, pushed working tree; the GitHub CLI, logged in; and the signing key in
-..\\k18-signing (see the Android App note). Releases are tagged build-N, where N is the
+..\\kw18-signing (see the Android App note). Releases are tagged build-N, where N is the
 app's versionCode (the commit count).
 """
 import shutil
@@ -18,7 +18,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ANDROID_DIR = PROJECT_ROOT / "android"
 APK_PATH = ANDROID_DIR / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
-SIGNING_PROPERTIES = PROJECT_ROOT.parent / "k18-signing" / "keystore.properties"
+SIGNING_PROPERTIES = PROJECT_ROOT.parent / "kw18-signing" / "keystore.properties"
 GH = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
 
 

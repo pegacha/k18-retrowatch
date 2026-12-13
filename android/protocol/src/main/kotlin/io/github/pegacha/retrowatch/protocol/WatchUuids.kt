@@ -2,7 +2,7 @@ package io.github.pegacha.retrowatch.protocol
 
 import java.util.UUID
 
-/** GATT identifiers exposed by the K18 ("KW18") watch. */
+/** GATT identifiers exposed by the KW18 watch. */
 object WatchUuids {
     /** Vendor command channel. */
     val COMMAND_SERVICE: UUID = UUID.fromString("000056ff-0000-1000-8000-00805f9b34fb")

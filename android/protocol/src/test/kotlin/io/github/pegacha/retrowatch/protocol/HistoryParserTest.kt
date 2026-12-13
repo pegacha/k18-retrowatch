@@ -58,7 +58,7 @@ class HistoryParserTest {
 
     @Test
     fun parsesLiveMeasurement() {
-        // Captured from the K18 while it was measuring.
+        // Captured from the KW18 while it was measuring.
         assertEquals(WatchReply.Measurement(70, 110, 69, 98), ReplyParser.parse(bytes("38 01 05 46 6E 45 62")))
     }
 

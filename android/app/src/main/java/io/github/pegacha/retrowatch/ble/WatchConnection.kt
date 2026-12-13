@@ -320,7 +320,7 @@ class WatchConnection(
                     failedAttempts = 0
                     _state.value = ConnectionState.READY
                 } else {
-                    Log.w(TAG, "Could not enable notifications; is this a K18 watch?")
+                    Log.w(TAG, "Could not enable notifications; is this a KW18 watch?")
                     gatt.disconnect()
                 }
             }

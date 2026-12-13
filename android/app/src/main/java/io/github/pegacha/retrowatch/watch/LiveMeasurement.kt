@@ -30,7 +30,7 @@ data class MeasurementState(
 )
 
 /**
- * Has the watch take a reading now. The K18 ignores the vendor app's measure command, so this
+ * Has the watch take a reading now. The KW18 ignores the vendor app's measure command, so this
  * shortens its automatic measuring to every minute and asks it to report its latest values
  * every few seconds. Those are the old ones until the watch has measured.
  */

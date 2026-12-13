@@ -1,4 +1,4 @@
-"""K18 watch BLE protocol: UUIDs, opcodes, packet builders and reply decoding.
+"""KW18 watch BLE protocol: UUIDs, opcodes, packet builders and reply decoding.
 
 This module has no Bluetooth code in it. It only turns intentions into bytes and bytes
 back into readable data, so the same logic can be ported to the Android app.

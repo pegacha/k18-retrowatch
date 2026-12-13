@@ -1,4 +1,4 @@
-"""Entry point: python -m k18tool [watch address]"""
+"""Entry point: python -m kw18tool [watch address]"""
 import asyncio
 import sys
 

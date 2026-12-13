@@ -1,4 +1,4 @@
-"""Bluetooth connection to the K18 watch, built on bleak."""
+"""Bluetooth connection to the KW18 watch, built on bleak."""
 import asyncio
 from collections.abc import Callable
 
@@ -12,7 +12,7 @@ DELAY_BETWEEN_PACKETS_SECONDS = 0.05
 
 
 async def find_watch_address() -> str | None:
-    """Scan for a watch advertising the K18 name or command service. Returns its address."""
+    """Scan for a watch advertising the KW18 name or command service. Returns its address."""
     devices = await BleakScanner.discover(timeout=SCAN_TIMEOUT_SECONDS, return_adv=True)
 
     for address, (device, advertisement) in devices.items():
@@ -28,7 +28,7 @@ async def find_watch_address() -> str | None:
 
 
 class Watch:
-    """A connected K18 watch. Use as `async with Watch(address) as watch:`."""
+    """A connected KW18 watch. Use as `async with Watch(address) as watch:`."""
 
     def __init__(self, address: str, on_packet: Callable[[bytes], None]):
         self.address = address

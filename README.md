@@ -1,15 +1,17 @@
-# K18 watch revival
+# KW18 watch revival
 
-Custom firmware and an Android companion app for the "K18" retro smartwatch
-(advertises as `KW18`, Telink TLSR82xx). The original vendor app (AdorHealth) and its server are dead.
+<p align="center"><img src="docs/kw18.png" alt="The KW18: a square, Casio-style smartwatch in silver metal on a steel link bracelet" width="220"></p>
 
-**Documentation is in the [wiki](https://github.com/pegacha/k18-retrowatch/wiki)**: the watch's hardware, its full BLE protocol, how the RetroWatch app works, the firmware plan and a dated log of findings.
+Custom firmware and an Android companion app for the KW18 retro smartwatch
+(Telink TLSR82xx). The original vendor app (AdorHealth) and its server are dead.
+
+**Documentation is in the [wiki](https://github.com/pegacha/kw18-retrowatch/wiki)**: the watch's hardware, its full BLE protocol, how the RetroWatch app works, the firmware plan and a dated log of findings.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `tools/k18tool/` | PC test console that talks to the watch over Bluetooth |
+| `tools/kw18tool/` | PC test console that talks to the watch over Bluetooth |
 | `tools/sync_wiki.py` | publishes the Obsidian notes to the GitHub wiki |
 | `firmware/` | custom firmware (not started yet) |
 | `android/` | RetroWatch Android app (Kotlin, Jetpack Compose). `protocol/` is a plain Kotlin module with the watch protocol and its tests |
@@ -23,8 +25,8 @@ Not in git (see `.gitignore`): Ghidra, jadx, the vendor APK and its decompiled s
 python -m venv .venv
 .venv\Scripts\pip install -r tools\requirements.txt
 cd tools
-..\.venv\Scripts\python -m k18tool            # scans for the watch
-..\.venv\Scripts\python -m k18tool AA:BB:CC:11:22:33   # your watch's address skips the scan
+..\.venv\Scripts\python -m kw18tool            # scans for the watch
+..\.venv\Scripts\python -m kw18tool AA:BB:CC:11:22:33   # your watch's address skips the scan
 ```
 
 Disconnect any phone from the watch first: it accepts only one connection.

@@ -140,7 +140,7 @@ object ReplyParser {
         distance = readLittleEndian(packet, 7, 2),
         calories = readLittleEndian(packet, 9, 2),
         sleepByMinute = parseSleepMinutes(packet.copyOfRange(11, 15)),
-        // Byte 15 is blood sugar on some models; the K18 leaves it 0.
+        // Byte 15 is blood sugar on some models; the KW18 leaves it 0.
         heartRate = packet.byteAt(16),
         systolic = packet.byteAt(17),
         diastolic = packet.byteAt(18),

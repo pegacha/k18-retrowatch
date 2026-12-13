@@ -315,7 +315,7 @@ private fun AppearanceSection(onOpen: () -> Unit) {
 @Composable
 private fun AboutSection() {
     Section(title = "About", icon = R.drawable.ic_about) {
-        Text("RetroWatch is an unofficial app for the K18 watch. It isn't made by or linked to the watch's maker.")
+        Text("RetroWatch is an unofficial app for the KW18 watch. It isn't made by or linked to the watch's maker.")
         CreditLink(APP_ICON_CREDIT, APP_ICON_CREDIT_LINK)
         CreditLink(ICONS_CREDIT, ICONS_CREDIT_LINK)
     }
