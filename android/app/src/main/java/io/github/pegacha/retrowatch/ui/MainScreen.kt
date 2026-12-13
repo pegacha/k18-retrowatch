@@ -100,10 +100,10 @@ fun MainScreen(viewModel: MainViewModel) {
 private fun ConnectionPill(status: WatchStatus) {
     val colors = MaterialTheme.colorScheme
     when (status.connection) {
-        ConnectionState.READY -> StatusPill(
-            text = status.batteryPercent?.let { if (status.charging) "$it% ⚡" else "$it%" } ?: "Connected",
-            dotColor = colors.tertiary,
-        )
+        ConnectionState.READY -> {
+            val battery = status.batteryPercent?.let { if (status.charging) " · $it% ⚡" else " · $it%" }
+            StatusPill("Connected" + battery.orEmpty(), dotColor = colors.tertiary)
+        }
         ConnectionState.CONNECTING -> StatusPill("Connecting", dotColor = colors.secondary)
         ConnectionState.DISCONNECTED -> StatusPill("Offline", dotColor = colors.error)
     }
