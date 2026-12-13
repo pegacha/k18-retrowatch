@@ -35,6 +35,7 @@ Needs JDK 17+ and the Android SDK (platform 36). From `android/`:
 
 ```powershell
 .\gradlew :protocol:test        # protocol unit tests, no Android SDK needed
+.\gradlew :app:testDebugUnitTest # app unit tests (battery forecast)
 .\gradlew :app:assembleDebug    # builds app/build/outputs/apk/debug/app-debug.apk
 ```
 
