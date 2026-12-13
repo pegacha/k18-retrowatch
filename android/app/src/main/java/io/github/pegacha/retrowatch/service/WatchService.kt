@@ -82,7 +82,7 @@ class WatchService : Service() {
         val text = if (connected) R.string.service_notification_connected else R.string.service_notification_waiting
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_tab_watch)
             .setContentTitle(getString(R.string.service_notification_title))
             .setContentText(getString(text))
             .setContentIntent(openApp)

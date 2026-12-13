@@ -10,6 +10,7 @@ import android.content.pm.PackageInstaller
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.IntentCompat
+import io.github.pegacha.retrowatch.R
 import io.github.pegacha.retrowatch.RetroWatchApplication
 
 /**
@@ -49,7 +50,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_update)
             .setContentTitle("RetroWatch update ready")
             .setContentText("Tap to install it.")
             .setContentIntent(tapAction)
