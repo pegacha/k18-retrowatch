@@ -1,6 +1,7 @@
 package io.github.pegacha.retrowatch
 
 import android.app.Application
+import io.github.pegacha.retrowatch.appearance.AppearanceStore
 import io.github.pegacha.retrowatch.data.WatchPreferences
 import io.github.pegacha.retrowatch.health.HealthConnectExport
 import io.github.pegacha.retrowatch.history.HistoryStore
@@ -8,8 +9,8 @@ import io.github.pegacha.retrowatch.history.HistorySync
 import io.github.pegacha.retrowatch.notifications.NotificationApps
 import io.github.pegacha.retrowatch.phone.WatchEventHandler
 import io.github.pegacha.retrowatch.settings.WatchSettingsStore
-import io.github.pegacha.retrowatch.sleepasandroid.SleepAsAndroidAlarm
 import io.github.pegacha.retrowatch.settings.WatchSettingsSync
+import io.github.pegacha.retrowatch.sleepasandroid.SleepAsAndroidAlarm
 import io.github.pegacha.retrowatch.update.AppUpdater
 import io.github.pegacha.retrowatch.watch.LiveMeasurement
 import io.github.pegacha.retrowatch.watch.WatchManager
@@ -42,6 +43,9 @@ class RetroWatchApplication : Application() {
     lateinit var liveMeasurement: LiveMeasurement
         private set
 
+    lateinit var appearanceStore: AppearanceStore
+        private set
+
     lateinit var notificationApps: NotificationApps
         private set
 
@@ -63,6 +67,7 @@ class RetroWatchApplication : Application() {
         healthConnectExport = HealthConnectExport(this, historyStore, historySync.state)
         settingsSync = WatchSettingsSync(watchManager, WatchSettingsStore(this))
         liveMeasurement = LiveMeasurement(watchManager, settingsSync)
+        appearanceStore = AppearanceStore(this)
         notificationApps = NotificationApps(this)
         sleepAsAndroidAlarm = SleepAsAndroidAlarm(this, watchManager, settingsSync)
         watchEventHandler = WatchEventHandler(this, watchManager, sleepAsAndroidAlarm)

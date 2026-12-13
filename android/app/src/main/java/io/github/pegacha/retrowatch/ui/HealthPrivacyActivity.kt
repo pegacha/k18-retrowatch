@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.pegacha.retrowatch.RetroWatchApplication
 import io.github.pegacha.retrowatch.ui.theme.RetroWatchTheme
 
 /**
@@ -25,8 +26,9 @@ class HealthPrivacyActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val appearance = (application as RetroWatchApplication).appearanceStore.appearance.value
         setContent {
-            RetroWatchTheme {
+            RetroWatchTheme(appearance) {
                 Surface {
                     Column(
                         modifier = Modifier

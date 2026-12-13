@@ -4,17 +4,18 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.pegacha.retrowatch.RetroWatchApplication
+import io.github.pegacha.retrowatch.appearance.Appearance
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.ble.WatchScanner
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.health.HealthConnectState
 import io.github.pegacha.retrowatch.history.HistoryState
 import io.github.pegacha.retrowatch.notifications.NotificationApp
-import io.github.pegacha.retrowatch.settings.WatchSettings
-import io.github.pegacha.retrowatch.watch.MeasurementState
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.service.WatchService
+import io.github.pegacha.retrowatch.settings.WatchSettings
 import io.github.pegacha.retrowatch.update.UpdateState
+import io.github.pegacha.retrowatch.watch.MeasurementState
 import io.github.pegacha.retrowatch.watch.WatchStatus
 import io.github.pegacha.retrowatch.weather.WeatherState
 import kotlinx.coroutines.Job
@@ -84,6 +85,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             weatherUpdater.onAppOpened()
         }
     }
+
+    private val appearanceStore = (application as RetroWatchApplication).appearanceStore
+    val appearance: StateFlow<Appearance> = appearanceStore.appearance
+
+    fun setAppearance(appearance: Appearance) = appearanceStore.save(appearance)
 
     fun sendWeatherNow() = weatherUpdater.sendNow()
 

@@ -56,8 +56,15 @@ fun MainScreen(viewModel: MainViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     var choosingNotificationApps by rememberSaveable { mutableStateOf(false) }
     val setupDone = permissions.allGranted && status.savedAddress != null
+    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    var choosingAppearance by rememberSaveable { mutableStateOf(false) }
 
-    AppBackground {
+    AppBackground(appearance.background, appearance.parallax) {
+        if (choosingAppearance) {
+            AppearanceScreen(appearance, onChange = viewModel::setAppearance, onBack = { choosingAppearance = false })
+            return@AppBackground
+        }
+
         if (choosingNotificationApps) {
             val apps by viewModel.notificationAppList.collectAsStateWithLifecycle()
             NotificationAppsScreen(
@@ -94,7 +101,7 @@ fun MainScreen(viewModel: MainViewModel) {
                         when (shown) {
                             Tab.TODAY -> TodayTab(viewModel, Modifier)
                             Tab.WATCH -> WatchTab(viewModel, Modifier)
-                            Tab.SETTINGS -> SettingsTab(viewModel, Modifier)
+                            Tab.SETTINGS -> SettingsTab(viewModel, Modifier, onOpenAppearance = { choosingAppearance = true })
                             Tab.PHONE -> PhoneTab(viewModel, Modifier, onChooseNotificationApps = { choosingNotificationApps = true })
                         }
                     }

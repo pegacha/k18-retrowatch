@@ -60,7 +60,7 @@ import java.util.Locale
  * "Save"; the bar offering it only shows while there is something to save.
  */
 @Composable
-fun SettingsTab(viewModel: MainViewModel, modifier: Modifier) {
+fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: () -> Unit) {
     val saved by viewModel.watchSettings.collectAsStateWithLifecycle()
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
@@ -81,6 +81,7 @@ fun SettingsTab(viewModel: MainViewModel, modifier: Modifier) {
             RemindersSection(draft) { draft = it }
             HealthSection(draft) { draft = it }
             ProfileSection(draft) { draft = it }
+            AppearanceSection(onOpenAppearance)
             UpdatesSection(updates, permissions.installUpdates, viewModel::checkForUpdates)
             AboutSection()
         }
@@ -303,6 +304,14 @@ private fun UpdatesSection(updates: UpdateState, canInstall: Boolean, onCheckNow
 }
 
 /** Credits, including the attribution the app icon's licence requires. */
+@Composable
+private fun AppearanceSection(onOpen: () -> Unit) {
+    Section(title = "Appearance", icon = R.drawable.ic_display) {
+        Text("Theme, colours and the moving background of this app.")
+        OutlinedButton(onClick = onOpen) { Text("Customise") }
+    }
+}
+
 @Composable
 private fun AboutSection() {
     Section(title = "About", icon = R.drawable.ic_about) {

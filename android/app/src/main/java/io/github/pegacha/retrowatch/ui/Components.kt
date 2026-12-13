@@ -2,12 +2,8 @@ package io.github.pegacha.retrowatch.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -47,63 +43,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.pegacha.retrowatch.ui.theme.HighlightGradient
+import io.github.pegacha.retrowatch.ui.theme.LocalHighlightGradient
+import io.github.pegacha.retrowatch.ui.theme.LocalOutlines
 
 private val PanelShape = RoundedCornerShape(24.dp)
 private val HighlightShape = RoundedCornerShape(28.dp)
 
 /** The thin, accent-tinted edge drawn around panels and bars. */
 @Composable
-fun hairlineColor(): Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-
-/** The app's backdrop: the theme background with a few large, faint circles drifting slowly. */
-@Composable
-fun AppBackground(content: @Composable () -> Unit) {
-    val drift = rememberInfiniteTransition(label = "background").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 40_000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "drift",
-    )
-    val circleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .drawBehind {
-                BackgroundCircles.forEach { circle ->
-                    val center = Offset(
-                        x = size.width * (circle.x + circle.driftX * drift.value),
-                        y = size.height * (circle.y + circle.driftY * drift.value),
-                    )
-                    drawCircle(circleColor, radius = size.minDimension * circle.radius, center = center)
-                }
-            },
-    ) {
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-            content()
-        }
-    }
-}
-
-/** One circle of [AppBackground], in fractions of the screen. */
-private class BackgroundCircle(val x: Float, val y: Float, val radius: Float, val driftX: Float, val driftY: Float)
-
-private val BackgroundCircles = listOf(
-    BackgroundCircle(x = 0.1f, y = 0.12f, radius = 0.45f, driftX = 0.08f, driftY = 0.04f),
-    BackgroundCircle(x = 0.85f, y = 0.35f, radius = 0.38f, driftX = -0.06f, driftY = 0.05f),
-    BackgroundCircle(x = 0.2f, y = 0.72f, radius = 0.3f, driftX = 0.05f, driftY = -0.06f),
-    BackgroundCircle(x = 0.8f, y = 0.85f, radius = 0.5f, driftX = -0.04f, driftY = -0.03f),
-)
+fun hairlineColor(): Color =
+    if (LocalOutlines.current) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent
 
 /** A screen's title row: a large bold title and, on the right, an optional extra. */
 @Composable
@@ -206,7 +161,7 @@ fun HighlightCard(modifier: Modifier = Modifier, content: @Composable ColumnScop
         modifier = modifier
             .fillMaxWidth()
             .clip(HighlightShape)
-            .background(Brush.linearGradient(HighlightGradient))
+            .background(Brush.linearGradient(LocalHighlightGradient.current))
             .border(1.dp, Color.White.copy(alpha = 0.18f), HighlightShape),
     ) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
