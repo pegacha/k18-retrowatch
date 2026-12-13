@@ -71,6 +71,9 @@ sealed interface WatchReply {
 
     data class MusicControl(val key: MusicKey?) : WatchReply
 
+    /** The reject key on the watch's incoming-call screen. */
+    data object RejectCall : WatchReply
+
     data class Unknown(val hex: String) : WatchReply
 }
 
@@ -105,6 +108,7 @@ object ReplyParser {
             Opcode.DATA_DAYS -> parseDataDays(packet)
             Opcode.LIVE_READINGS -> parseLiveReading(packet)
             Opcode.DAY_HISTORY -> parseHistoryRecord(packet)
+            Opcode.REJECT_CALL -> WatchReply.RejectCall
             else -> if (opcodeByte and Opcode.FAILURE_FLAG != 0) {
                 WatchReply.Failure(opcodeByte and Opcode.FAILURE_FLAG.inv())
             } else {

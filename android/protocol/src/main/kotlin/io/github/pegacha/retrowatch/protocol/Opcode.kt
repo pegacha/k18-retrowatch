@@ -21,6 +21,7 @@ enum class Opcode(val code: Int) {
     RAISE_TO_WAKE(0x1B),
     ALARM_LABEL(0x1C),
     WEATHER(0x1D),
+    REJECT_CALL(0x1F),
     DO_NOT_DISTURB(0x21),
     DAY_HISTORY(0x24),
     WATER_REMINDERS(0x27),

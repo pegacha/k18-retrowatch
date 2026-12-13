@@ -2,6 +2,7 @@ package io.github.pegacha.retrowatch.appearance
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,7 +15,7 @@ class AppearanceStore(context: Context) {
     val appearance: StateFlow<Appearance> = _appearance.asStateFlow()
 
     fun save(appearance: Appearance) {
-        preferences.edit().apply {
+        preferences.edit {
             putString(THEME_MODE, appearance.themeMode.name)
             putString(COLOR_STYLE, appearance.colorStyle.name)
             val accent = appearance.accent
@@ -23,7 +24,7 @@ class AppearanceStore(context: Context) {
             putBoolean(OUTLINES, appearance.outlines)
             putString(BACKGROUND, appearance.background.name)
             putBoolean(PARALLAX, appearance.parallax)
-        }.apply()
+        }
         _appearance.value = appearance
     }
 

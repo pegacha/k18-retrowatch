@@ -7,6 +7,8 @@ import io.github.pegacha.retrowatch.health.HealthConnectExport
 import io.github.pegacha.retrowatch.history.HistoryStore
 import io.github.pegacha.retrowatch.history.HistorySync
 import io.github.pegacha.retrowatch.notifications.NotificationApps
+import io.github.pegacha.retrowatch.phone.BatteryAlert
+import io.github.pegacha.retrowatch.phone.PhoneOptionsStore
 import io.github.pegacha.retrowatch.phone.WatchEventHandler
 import io.github.pegacha.retrowatch.settings.WatchSettingsStore
 import io.github.pegacha.retrowatch.settings.WatchSettingsSync
@@ -46,6 +48,12 @@ class RetroWatchApplication : Application() {
     lateinit var appearanceStore: AppearanceStore
         private set
 
+    lateinit var phoneOptionsStore: PhoneOptionsStore
+        private set
+
+    lateinit var historyStore: HistoryStore
+        private set
+
     lateinit var notificationApps: NotificationApps
         private set
 
@@ -56,18 +64,22 @@ class RetroWatchApplication : Application() {
 
     private lateinit var watchEventHandler: WatchEventHandler
 
+    private lateinit var batteryAlert: BatteryAlert
+
     override fun onCreate() {
         super.onCreate()
         preferences = WatchPreferences(this)
         watchManager = WatchManager(this, preferences)
         weatherUpdater = WeatherUpdater(this, preferences, watchManager)
         appUpdater = AppUpdater(this)
-        val historyStore = HistoryStore(this)
+        historyStore = HistoryStore(this)
         historySync = HistorySync(watchManager, historyStore)
         healthConnectExport = HealthConnectExport(this, historyStore, historySync.state)
         settingsSync = WatchSettingsSync(watchManager, WatchSettingsStore(this))
         liveMeasurement = LiveMeasurement(watchManager, settingsSync)
         appearanceStore = AppearanceStore(this)
+        phoneOptionsStore = PhoneOptionsStore(this)
+        batteryAlert = BatteryAlert(this, watchManager, phoneOptionsStore)
         notificationApps = NotificationApps(this)
         sleepAsAndroidAlarm = SleepAsAndroidAlarm(this, watchManager, settingsSync)
         watchEventHandler = WatchEventHandler(this, watchManager, sleepAsAndroidAlarm)

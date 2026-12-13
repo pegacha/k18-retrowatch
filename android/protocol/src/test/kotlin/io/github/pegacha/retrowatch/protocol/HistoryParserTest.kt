@@ -77,4 +77,9 @@ class HistoryParserTest {
 
     private fun bytes(hex: String): ByteArray =
         hex.split(" ").map { it.toInt(16).toByte() }.toByteArray().copyOf(20)
+
+    @Test
+    fun parsesRejectCall() {
+        assertEquals(WatchReply.RejectCall, ReplyParser.parse(bytes("1F")))
+    }
 }

@@ -1,6 +1,8 @@
 package io.github.pegacha.retrowatch.ui
 
 import android.app.Application
+import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.pegacha.retrowatch.RetroWatchApplication
@@ -9,8 +11,11 @@ import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.ble.WatchScanner
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.health.HealthConnectState
+import io.github.pegacha.retrowatch.history.HistoryCsv
 import io.github.pegacha.retrowatch.history.HistoryState
 import io.github.pegacha.retrowatch.notifications.NotificationApp
+import io.github.pegacha.retrowatch.phone.CallRejecter
+import io.github.pegacha.retrowatch.phone.PhoneOptions
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.service.WatchService
 import io.github.pegacha.retrowatch.settings.WatchSettings
@@ -18,6 +23,7 @@ import io.github.pegacha.retrowatch.update.UpdateState
 import io.github.pegacha.retrowatch.watch.MeasurementState
 import io.github.pegacha.retrowatch.watch.WatchStatus
 import io.github.pegacha.retrowatch.weather.WeatherState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,13 +31,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+import java.time.LocalDateTime
 
 data class PermissionState(
     val allGranted: Boolean = false,
     val notificationAccess: Boolean = false,
     val location: Boolean = false,
     val installUpdates: Boolean = false,
+    /** Allowed to hang up calls, for the watch's reject key. */
+    val rejectCalls: Boolean = false,
 )
 
 data class ScanState(
@@ -50,6 +61,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val liveMeasurement = (application as RetroWatchApplication).liveMeasurement
     private val notificationApps = (application as RetroWatchApplication).notificationApps
     private val healthConnectExport = (application as RetroWatchApplication).healthConnectExport
+    private val phoneOptionsStore = (application as RetroWatchApplication).phoneOptionsStore
+    private val historyStore = (application as RetroWatchApplication).historyStore
     private val scanner = WatchScanner(application)
     private var scanJob: Job? = null
 
@@ -61,6 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val measurement: StateFlow<MeasurementState> = liveMeasurement.state
     val notificationAppList: StateFlow<List<NotificationApp>> = notificationApps.apps
     val healthConnect: StateFlow<HealthConnectState> = healthConnectExport.state
+    val phoneOptions: StateFlow<PhoneOptions> = phoneOptionsStore.options
 
     private val _permissions = MutableStateFlow(PermissionState())
     val permissions: StateFlow<PermissionState> = _permissions.asStateFlow()
@@ -76,6 +90,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             notificationAccess = Permissions.hasNotificationAccess(context),
             location = Permissions.hasLocation(context),
             installUpdates = Permissions.canInstallUpdates(context),
+            rejectCalls = CallRejecter.canReject(context),
         )
         healthConnectExport.refresh()
         if (_permissions.value.allGranted && watchStatus.value.savedAddress != null) {
@@ -90,6 +105,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val appearance: StateFlow<Appearance> = appearanceStore.appearance
 
     fun setAppearance(appearance: Appearance) = appearanceStore.save(appearance)
+
+    fun setPhoneOptions(options: PhoneOptions) = phoneOptionsStore.save(options)
+
+    /** Writes all stored history to [uri] as CSV, then reports success through [onDone]. */
+    fun exportHistory(uri: Uri, onDone: (Boolean) -> Unit) {
+        val resolver = getApplication<Application>().contentResolver
+        viewModelScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                try {
+                    val output = resolver.openOutputStream(uri) ?: return@withContext false
+                    HistoryCsv.write(historyStore.slotsSince(LocalDateTime.MIN), output)
+                    true
+                } catch (e: IOException) {
+                    Log.w("MainViewModel", "History export failed", e)
+                    false
+                }
+            }
+            onDone(written)
+        }
+    }
 
     fun sendWeatherNow() = weatherUpdater.sendNow()
 

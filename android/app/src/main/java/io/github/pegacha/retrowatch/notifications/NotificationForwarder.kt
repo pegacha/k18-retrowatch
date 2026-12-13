@@ -1,9 +1,11 @@
 package io.github.pegacha.retrowatch.notifications
 
 import android.app.Notification
-import android.service.notification.NotificationListenerService
-import android.service.notification.StatusBarNotification
+import android.os.Build
 import android.provider.Telephony
+import android.service.notification.NotificationListenerService
+import android.service.notification.NotificationListenerService.Ranking
+import android.service.notification.StatusBarNotification
 import io.github.pegacha.retrowatch.RetroWatchApplication
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.protocol.WatchText
@@ -16,6 +18,7 @@ class NotificationForwarder : NotificationListenerService() {
 
     private val watchManager get() = (application as RetroWatchApplication).watchManager
     private val notificationApps get() = (application as RetroWatchApplication).notificationApps
+    private val phoneOptions get() = (application as RetroWatchApplication).phoneOptionsStore.options.value
 
     /** Last text forwarded per notification, so updates that don't change the text aren't re-sent. */
     private val lastForwardedText = mutableMapOf<String, String>()
@@ -38,9 +41,29 @@ class NotificationForwarder : NotificationListenerService() {
 
     private fun shouldForward(notification: StatusBarNotification): Boolean {
         val isGroupSummary = (notification.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
-        return notification.packageName != packageName &&
-            !notification.isOngoing &&
-            !isGroupSummary
+        if (notification.packageName == packageName || isGroupSummary) return false
+        if (phoneOptions.followDoNotDisturb && !passesDoNotDisturb(notification)) return false
+        // A ringing call's notification is "ongoing", like an active call's; only the ringing one goes out.
+        return if (isCall(notification)) phoneOptions.forwardCalls && isIncomingCall(notification) else !notification.isOngoing
+    }
+
+    /** Whether Do Not Disturb, with its exceptions, lets this notification through on the phone. */
+    private fun passesDoNotDisturb(notification: StatusBarNotification): Boolean {
+        val ranking = Ranking()
+        val ranked = currentRanking?.getRanking(notification.key, ranking) ?: false
+        return !ranked || ranking.matchesInterruptionFilter()
+    }
+
+    private fun isCall(notification: StatusBarNotification): Boolean =
+        notification.notification.category == Notification.CATEGORY_CALL
+
+    /** Android 14 says which kind of call it is; before that, only a ringing call shows full screen. */
+    private fun isIncomingCall(notification: StatusBarNotification): Boolean {
+        val extras = notification.notification.extras
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && extras.containsKey(Notification.EXTRA_CALL_TYPE)) {
+            return extras.getInt(Notification.EXTRA_CALL_TYPE) == Notification.CallStyle.CALL_TYPE_INCOMING
+        }
+        return notification.notification.fullScreenIntent != null
     }
 
     /** "Title: text", which is what the watch shows on its screen. Emoji are removed (no font for them). */
@@ -60,9 +83,7 @@ class NotificationForwarder : NotificationListenerService() {
     }
 
     private fun typeFor(notification: StatusBarNotification): NotificationType {
-        if (notification.notification.category == Notification.CATEGORY_CALL) {
-            return NotificationType.CALL
-        }
+        if (isCall(notification)) return NotificationType.CALL
         if (notification.packageName == Telephony.Sms.getDefaultSmsPackage(this)) {
             return NotificationType.SMS
         }
