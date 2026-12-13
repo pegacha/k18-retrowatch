@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.pegacha.retrowatch.RetroWatchApplication
 import io.github.pegacha.retrowatch.appearance.Appearance
+import io.github.pegacha.retrowatch.battery.BatteryHistory
 import io.github.pegacha.retrowatch.ble.FoundWatch
 import io.github.pegacha.retrowatch.ble.WatchScanner
 import io.github.pegacha.retrowatch.data.Permissions
@@ -63,6 +64,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val healthConnectExport = (application as RetroWatchApplication).healthConnectExport
     private val phoneOptionsStore = (application as RetroWatchApplication).phoneOptionsStore
     private val historyStore = (application as RetroWatchApplication).historyStore
+    private val batteryLogger = (application as RetroWatchApplication).batteryLogger
     private val scanner = WatchScanner(application)
     private var scanJob: Job? = null
 
@@ -75,6 +77,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val notificationAppList: StateFlow<List<NotificationApp>> = notificationApps.apps
     val healthConnect: StateFlow<HealthConnectState> = healthConnectExport.state
     val phoneOptions: StateFlow<PhoneOptions> = phoneOptionsStore.options
+    val battery: StateFlow<BatteryHistory> = batteryLogger.history
 
     private val _permissions = MutableStateFlow(PermissionState())
     val permissions: StateFlow<PermissionState> = _permissions.asStateFlow()

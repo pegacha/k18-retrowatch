@@ -60,7 +60,10 @@ class WatchManager(
     init {
         scope.launch {
             connection.state.collect { state ->
-                _status.update { it.copy(connection = state) }
+                _status.update {
+                    // The battery level is read afresh on every connection; an old one would look current.
+                    if (state == ConnectionState.READY) it.copy(connection = state) else it.copy(connection = state, batteryPercent = null)
+                }
                 if (state == ConnectionState.READY) onWatchReady()
             }
         }

@@ -3,35 +3,47 @@ package io.github.pegacha.retrowatch.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.pegacha.retrowatch.R
+import io.github.pegacha.retrowatch.battery.BatteryHistory
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.data.Permissions
 import io.github.pegacha.retrowatch.protocol.WeatherCondition
 import io.github.pegacha.retrowatch.watch.WatchStatus
 import io.github.pegacha.retrowatch.weather.WeatherState
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** The watch itself: connection, quick actions and the weather it shows. */
+/** The watch itself: connection, battery, quick actions and the weather it shows. */
 @Composable
 fun WatchTab(viewModel: MainViewModel, modifier: Modifier) {
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
+    val battery by viewModel.battery.collectAsStateWithLifecycle()
     val connected = status.connection == ConnectionState.READY
 
     TabContent(modifier) {
         StatusSection(status, connected, viewModel::refresh)
+        BatterySection(status, battery)
         ActionsSection(connected, viewModel::syncTime, viewModel::findWatch, viewModel::sendTestNotification)
         WeatherSection(weather, permissions.location, connected, viewModel::onResume, viewModel::sendWeatherNow)
         TextButton(onClick = viewModel::forgetWatch) { Text("Forget this watch") }
@@ -44,12 +56,80 @@ private fun StatusSection(status: WatchStatus, connected: Boolean, onRefresh: ()
 
     Section(title = "Connection", icon = R.drawable.ic_connection) {
         InfoRow("Status", connectionLabel(status.connection))
-        InfoRow("Battery", status.batteryPercent?.let { if (status.charging) "$it%, charging" else "$it%" } ?: "-")
         InfoRow("Firmware", status.deviceInfo?.let { "${it.firmwareVersion} (0x%04X)".format(it.firmwareVersion) } ?: "-")
         InfoRow("Address", status.savedAddress ?: "-")
         InfoRow("Clock set to", status.lastTimeSync?.format(timeFormat) ?: "-")
         OutlinedButton(onClick = onRefresh, enabled = connected) { Text("Refresh") }
     }
+}
+
+/** Battery now, when it will run out, a chart of past levels and a week of daily use. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BatterySection(status: WatchStatus, history: BatteryHistory) {
+    var range by rememberSaveable { mutableStateOf(ChartRange.WEEK) }
+    val forecast = history.forecast
+    val emptyFormat = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm")
+    val chargedFormat = DateTimeFormatter.ofPattern("EEE d MMM")
+    val dayFormat = DateTimeFormatter.ofPattern("EEE d")
+
+    Section(title = "Battery", icon = R.drawable.ic_battery) {
+        val latest = history.readings.lastOrNull()
+        val level = status.batteryPercent ?: latest?.percent
+        InfoRow("Level", level?.let { if (status.charging) "$it%, charging" else "$it%" } ?: "-")
+        when {
+            forecast == null -> Text(
+                "A forecast appears after a few hours of readings while the watch is connected.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> {
+                forecast.emptyAt?.let { emptyAt ->
+                    val local = emptyAt.atZone(ZoneId.systemDefault())
+                    InfoRow("Runs out", "${local.format(emptyFormat)} (${durationLabel(Duration.between(Instant.now(), emptyAt))})")
+                }
+                InfoRow("Uses", "about %.0f%% a day".format(forecast.drainPerHour * 24))
+                InfoRow("A full charge lasts", durationLabel(forecast.fullChargeLasts))
+                if (!forecast.fromCurrentDischarge) {
+                    Text(
+                        "Based on earlier days until this charge has run a while.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        lastCharge(history)?.let { InfoRow("Last charged", it.atZone(ZoneId.systemDefault()).format(chargedFormat)) }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChartRange.entries.forEach { option ->
+                FilterChip(selected = option == range, onClick = { range = option }, label = { Text(option.label) })
+            }
+        }
+        BatteryChart(history.readings, forecast, range)
+        Text(
+            "Dashed: forecast. Shaded: charging. Tap or drag the chart to read a value.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Text("Last 7 days", style = MaterialTheme.typography.titleSmall)
+        history.days.forEach { day ->
+            val used = day.usedPercent?.let { "$it% used" } ?: "no readings"
+            InfoRow(day.date.format(dayFormat), if (day.charged) "$used, charged" else used)
+        }
+    }
+}
+
+/** When the latest charge ended: the first reading after the last charging or rising one. */
+private fun lastCharge(history: BatteryHistory): Instant? =
+    history.readings.zipWithNext().lastOrNull { (before, after) -> after.charging || after.percent > before.percent }?.second?.time
+
+/** "3 d 4 h", "5 h 10 min". */
+private fun durationLabel(duration: Duration): String = when {
+    duration.isNegative -> "overdue"
+    duration.toDays() >= 1 -> "${duration.toDays()} d ${duration.toHoursPart()} h"
+    else -> "${duration.toHours()} h ${duration.toMinutesPart()} min"
 }
 
 @Composable

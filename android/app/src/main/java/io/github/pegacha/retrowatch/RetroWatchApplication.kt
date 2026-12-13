@@ -2,6 +2,8 @@ package io.github.pegacha.retrowatch
 
 import android.app.Application
 import io.github.pegacha.retrowatch.appearance.AppearanceStore
+import io.github.pegacha.retrowatch.battery.BatteryLog
+import io.github.pegacha.retrowatch.battery.BatteryLogger
 import io.github.pegacha.retrowatch.data.WatchPreferences
 import io.github.pegacha.retrowatch.health.HealthConnectExport
 import io.github.pegacha.retrowatch.history.HistoryStore
@@ -54,6 +56,9 @@ class RetroWatchApplication : Application() {
     lateinit var historyStore: HistoryStore
         private set
 
+    lateinit var batteryLogger: BatteryLogger
+        private set
+
     lateinit var notificationApps: NotificationApps
         private set
 
@@ -80,6 +85,7 @@ class RetroWatchApplication : Application() {
         appearanceStore = AppearanceStore(this)
         phoneOptionsStore = PhoneOptionsStore(this)
         batteryAlert = BatteryAlert(this, watchManager, phoneOptionsStore)
+        batteryLogger = BatteryLogger(BatteryLog(this), watchManager)
         notificationApps = NotificationApps(this)
         sleepAsAndroidAlarm = SleepAsAndroidAlarm(this, watchManager, settingsSync)
         watchEventHandler = WatchEventHandler(this, watchManager, sleepAsAndroidAlarm)
