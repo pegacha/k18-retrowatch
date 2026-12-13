@@ -154,8 +154,8 @@ private fun AlarmsSection(settings: WatchSettings, onChange: (WatchSettings) -> 
         }
         Text(
             "Uses the watch's last alarm, so the watch rings even if the phone is out of reach. " +
-                "While a Sleep as Android alarm rings, the watch buzzes too: \"find phone\" or " +
-                "\"next\" on the music screen snoozes, play/pause dismisses.",
+                "While a Sleep as Android alarm rings, the watch buzzes too, and \"find phone\" " +
+                "on the watch snoozes it.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
