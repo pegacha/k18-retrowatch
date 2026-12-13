@@ -23,6 +23,7 @@ desktop.ini
 .gradle/
 build/
 local.properties
+.vault-path
 *.iml
 .kotlin/
 tools/gradle/

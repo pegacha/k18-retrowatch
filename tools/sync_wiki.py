@@ -6,6 +6,9 @@ Usage (from the K18 folder):
     python tools/sync_wiki.py                 # sync and push
     python tools/sync_wiki.py --no-push       # sync and commit only
 
+The notes folder is given with --vault, or once in .vault-path (one line, not in git) so the
+location of anyone's notes stays off GitHub.
+
 Conversions applied to each note:
     - YAML frontmatter is removed (GitHub would render it as a table)
     - "K18 Overview" becomes the wiki's Home page
@@ -18,7 +21,7 @@ import subprocess
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_VAULT_FOLDER = PROJECT_ROOT.parent / "HenriqueNotas" / "K18"
+VAULT_PATH_FILE = PROJECT_ROOT / ".vault-path"
 DEFAULT_WIKI_CHECKOUT = PROJECT_ROOT.parent / "k18-retrowatch.wiki"
 WIKI_REMOTE = "https://github.com/pegacha/k18-retrowatch.wiki.git"
 
@@ -104,12 +107,20 @@ def commit_and_push(checkout: Path, push: bool) -> None:
         print("Pushed to GitHub.")
 
 
+def saved_vault_folder() -> Path | None:
+    if not VAULT_PATH_FILE.exists():
+        return None
+    return Path(VAULT_PATH_FILE.read_text(encoding="utf-8").strip())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--vault", type=Path, default=DEFAULT_VAULT_FOLDER, help="folder with the K18 notes")
+    parser.add_argument("--vault", type=Path, default=saved_vault_folder(), help="folder with the K18 notes")
     parser.add_argument("--wiki", type=Path, default=DEFAULT_WIKI_CHECKOUT, help="local clone of the wiki")
     parser.add_argument("--no-push", action="store_true", help="commit locally but don't push")
     args = parser.parse_args()
+    if args.vault is None:
+        parser.error(f"give --vault, or put the notes folder in {VAULT_PATH_FILE.name}")
 
     ensure_checkout(args.wiki)
     write_pages(args.vault, args.wiki)

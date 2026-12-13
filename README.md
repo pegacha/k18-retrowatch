@@ -3,7 +3,7 @@
 Custom firmware and an Android companion app for the "K18" retro smartwatch
 (advertises as `KW18`, Telink TLSR82xx). The original vendor app (AdorHealth) and its server are dead.
 
-Documentation lives in the Obsidian vault: `..\HenriqueNotas\K18\` (start at *K18 Overview*).
+**Documentation is in the [wiki](https://github.com/pegacha/k18-retrowatch/wiki)**: the watch's hardware, its full BLE protocol, how the RetroWatch app works, the firmware plan and a dated log of findings.
 
 ## Layout
 
@@ -24,7 +24,7 @@ python -m venv .venv
 .venv\Scripts\pip install -r tools\requirements.txt
 cd tools
 ..\.venv\Scripts\python -m k18tool            # scans for the watch
-..\.venv\Scripts\python -m k18tool A5:48:E3:96:D5:3F
+..\.venv\Scripts\python -m k18tool AA:BB:CC:11:22:33   # your watch's address skips the scan
 ```
 
 Disconnect any phone from the watch first: it accepts only one connection.

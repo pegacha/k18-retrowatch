@@ -5,17 +5,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Input bytes are real replies from the watch (firmware 0x0AF6), captured 2026-12-12. */
+/** Input bytes are real replies from the watch (firmware 0x0AF6), captured 2026-12-12, with a stand-in MAC address. */
 class ReplyParserTest {
 
     @Test
     fun parsesDeviceInfo() {
-        val reply = ReplyParser.parse(bytes("0C F6 0A A5 48 E3 96 D5 3F 00 18 01 01 00 00 00 00 00 00 00"))
+        val reply = ReplyParser.parse(bytes("0C F6 0A AA BB CC 11 22 33 00 18 01 01 00 00 00 00 00 00 00"))
 
         assertEquals(
             WatchReply.DeviceInfo(
                 firmwareVersion = 2806,
-                macAddress = "A5:48:E3:96:D5:3F",
+                macAddress = "AA:BB:CC:11:22:33",
                 bandType = 24,
                 bleType = 1,
                 screenSize = 1,
