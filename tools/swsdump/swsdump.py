@@ -17,7 +17,7 @@ import time
 FLASH_SIZE = 0x80000  # TLSR8232F512: 512 KB
 CHUNK_SIZE = 256
 MAX_READS_PER_CHUNK = 10
-FIRMWARE_VERSION = "swsdump-sticks3 2"
+FIRMWARE_VERSION = "swsdump-sticks3 3"
 
 COMMAND_TIMEOUT_S = 5
 CONNECT_TIMEOUT_S = 15  # longest silence while connecting; it reports every 2 s
@@ -80,6 +80,10 @@ class Programmer:
         if int(reply_address, 16) != address or len(data) != length:
             raise ProgrammerError(f"bad reply to read at {address:06X}")
         return data
+
+    def probe(self):
+        """Prints a raw view of the SWS line (the firmware's lines start with #)."""
+        self.command("probe", timeout=15)
 
     def reset_watch(self):
         self.command("reset")
@@ -144,12 +148,17 @@ def open_port(name):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("port", help="the StickS3's serial port, e.g. COM5 or /dev/ttyACM0")
-    parser.add_argument("output", help="file to save the flash to")
+    parser.add_argument("output", nargs="?", help="file to save the flash to")
+    parser.add_argument("--probe", action="store_true",
+                        help="instead of dumping, show what the SWS line is doing")
     parser.add_argument("--start", type=lambda text: int(text, 0), default=0)
     parser.add_argument("--length", type=lambda text: int(text, 0), default=FLASH_SIZE)
     parser.add_argument("--keep-halted", action="store_true",
                         help="leave the watch's CPU halted instead of restarting it")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not args.probe and args.output is None:
+        parser.error("give a file to save the flash to, or --probe")
+    return args
 
 
 def main():
@@ -159,6 +168,10 @@ def main():
         programmer = Programmer(port)
         try:
             programmer.wait_until_ready()
+            if args.probe:
+                print("Probing the SWS line (about 6 s)...")
+                programmer.probe()
+                return
             print("Connecting. Press the watch's button a few times if this takes long...")
             chip_id = programmer.connect()
             print(f"Chip ID {chip_id:04X}")

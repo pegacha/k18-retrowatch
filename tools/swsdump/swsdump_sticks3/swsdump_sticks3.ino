@@ -33,6 +33,7 @@
 //   read ADDR LEN      read LEN (1-256) flash bytes from hex address ADDR
 //   unit NS            set the length of a short pulse, in nanoseconds
 //   speed N            set the chip's reply speed register (2-126)
+//   probe              watch the SWS line, then show the raw reply to an ID read
 //   run                let the watch's CPU run again
 //   reset              restart the watch
 //   version            print the firmware version
@@ -54,7 +55,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "swsdump-sticks3 2";
+constexpr char kVersion[] = "swsdump-sticks3 3";
 
 constexpr gpio_num_t kSwsPin = GPIO_NUM_1;  // Hat header
 constexpr gpio_num_t kResetPin = GPIO_NUM_10;  // Grove, white wire
@@ -434,6 +435,139 @@ void connectToChip() {
 }
 
 // ---------------------------------------------------------------------------
+// Probing: raw views of the SWS line, for when connecting fails.
+
+float toMicroseconds(uint32_t cycles) {
+  return static_cast<float>(cycles) / cyclesPerMicrosecond;
+}
+
+// Watches the line without driving it. Shows whether the watch holds it low,
+// drives it like an ordinary pin, or leaves it to the pull-ups.
+void listenToLine(uint32_t milliseconds) {
+  release();
+  const uint32_t duration = milliseconds * 1000 * cyclesPerMicrosecond;
+  const uint32_t start = now();
+  uint32_t lastChange = start;
+  uint32_t lastPause = millis();
+  bool level = lineIsHigh();
+  uint32_t highTime = 0;
+  uint32_t changes = 0;
+  uint32_t shortest = UINT32_MAX;
+  uint32_t longestLow = 0;
+
+  while (now() - start < duration) {
+    if (lineIsHigh() != level) {
+      uint32_t time = now();
+      uint32_t length = time - lastChange;
+      if (level) {
+        highTime += length;
+      } else {
+        longestLow = max(longestLow, length);
+      }
+      shortest = min(shortest, length);
+      level = !level;
+      lastChange = time;
+      ++changes;
+    }
+    if (millis() - lastPause >= 100) {
+      delay(1);  // let the system's own tasks run
+      lastPause = millis();
+    }
+  }
+  uint32_t last = now() - lastChange;
+  if (level) {
+    highTime += last;
+  } else {
+    longestLow = max(longestLow, last);
+  }
+
+  Serial.printf("# listened %lu ms: line high %lu%% of the time, %lu changes", milliseconds,
+                static_cast<unsigned long>(100.0f * highTime / (now() - start)), changes);
+  if (changes > 0) {
+    Serial.printf(", shortest pulse %.1f us", toMicroseconds(shortest));
+  }
+  Serial.printf(", longest low %.1f ms, ends %s\n", toMicroseconds(longestLow) / 1000,
+                level ? "high" : "low");
+}
+
+// Sends an ID read and records every edge for 200 us after asking for the
+// first byte. Returns the number of edges; times are in CPU cycles.
+IRAM_ATTR __attribute__((noinline)) int captureIdReply(uint32_t* edges, int maxEdges, bool* startedHigh) {
+  int count = 0;
+  portENTER_CRITICAL(&wireLock);
+  sendWord(kCommandWord | kStartTransfer);
+  sendWord(kRegChipId >> 8);
+  sendWord(kRegChipId & 0xFF);
+  sendWord(kReadFlag);
+
+  uint32_t time = now();
+  driveLow();
+  time += 5 * shortPulse;
+  waitUntil(time);
+  driveHigh();
+  time += cyclesPerMicrosecond / 20;
+  waitUntil(time);
+  release();
+
+  const uint32_t start = now();
+  const uint32_t window = 200 * cyclesPerMicrosecond;
+  bool level = lineIsHigh();
+  *startedHigh = level;
+  while (now() - start < window && count < maxEdges) {
+    if (lineIsHigh() != level) {
+      edges[count++] = now() - start;
+      level = !level;
+    }
+  }
+  sendWord(kCommandWord | kEndTransfer);
+  portEXIT_CRITICAL(&wireLock);
+  return count;
+}
+
+void probeLine() {
+  showStatus("Probing", "Listening to\nthe SWS line");
+  listenToLine(3000);
+
+  showStatus("Probing", "Sending ID reads");
+  constexpr int kMaxEdges = 40;
+  uint32_t edges[kMaxEdges];
+  uint32_t best[kMaxEdges];
+  int bestCount = 0;
+  bool bestStartedHigh = true;
+  uint32_t attemptsWithReply = 0;
+  uint32_t attempts = 0;
+  const uint32_t startMs = millis();
+  while (millis() - startMs < 3000) {
+    haltCpu();
+    bool startedHigh = true;
+    int count = captureIdReply(edges, kMaxEdges, &startedHigh);
+    ++attempts;
+    if (count > 0) {
+      ++attemptsWithReply;
+    }
+    if (count > bestCount) {
+      bestCount = count;
+      bestStartedHigh = startedHigh;
+      memcpy(best, edges, count * sizeof(edges[0]));
+    }
+    if (attempts % 100 == 0) {
+      delay(1);
+    }
+  }
+
+  Serial.printf("# ID reads: %lu sent, %lu got edges back\n", attempts, attemptsWithReply);
+  if (bestCount > 0) {
+    Serial.printf("# busiest reply, line started %s, edges at (us):", bestStartedHigh ? "high" : "low");
+    for (int i = 0; i < bestCount; ++i) {
+      Serial.printf(" %.1f", toMicroseconds(best[i]));
+    }
+    Serial.println();
+  }
+  Serial.println("OK");
+  showStatus("Probe done", String(attemptsWithReply) + " of " + attempts + "\nreads got edges");
+}
+
+// ---------------------------------------------------------------------------
 // Commands.
 
 void printHex(const uint8_t* data, size_t length) {
@@ -531,6 +665,8 @@ void handleLine(const String& line) {
     setUnitCommand(arguments.c_str());
   } else if (command == "speed") {
     setSpeedCommand(arguments.c_str());
+  } else if (command == "probe") {
+    probeLine();
   } else if (command == "run") {
     writeRegister(kRegCpuState, 0x88);
     Serial.println("OK");

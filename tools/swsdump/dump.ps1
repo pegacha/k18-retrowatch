@@ -109,7 +109,12 @@ try {
     $stamp = Get-Date -Format "yyyyMMdd-HHmm"
     $first = "kw18-flash-$stamp-1.bin"
     $second = "kw18-flash-$stamp-2.bin"
-    Invoke-Checked $python @("swsdump.py", $port, $first, "--keep-halted") "The first dump"
+    & $python swsdump.py $port $first --keep-halted
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "`n== The dump failed. Probing the SWS line, for diagnosis"
+        & $python swsdump.py $port --probe
+        throw "The first dump failed. Send the output above, from 'Dumping the watch' on."
+    }
     Invoke-Checked $python @("swsdump.py", $port, $second) "The second dump"
 
     $firstHash = (Get-FileHash $first -Algorithm SHA256).Hash
