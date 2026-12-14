@@ -12,8 +12,10 @@ firmware over Bluetooth when the SWS debug pin can't be used.
    through the same Telink update service.
 
 **Status: built and tested off the watch only.** It has never run on real
-hardware. Rehearse on a spare TLSR8232 device before it goes anywhere near
-the KW18.
+hardware. There's no spare TLSR8232 device to rehearse on, so the first run
+will be on the KW18 itself; everything that runs before the restore is
+finished has been kept to the SDK's own start-up and checked as far as it can
+be without hardware.
 
 ## Why it's safe
 
@@ -87,6 +89,9 @@ and keeps running so the phone can find out why:
   - It also checks the image layout: the backup area is two whole blank
     sectors inside the image, and the header, signature and identity block
     are where expected.
+  - It checks that the flash driver's inner routines, and everything they
+    call, run from RAM. While the chip erases or writes, it can't fetch code
+    from flash, so a call out of RAM would crash in the middle of an erase.
 - **`test/test_pack.py`** feeds `pack.py`'s output, packetised the way the
   vendor app does it, to a model of the stock update code.
   - The good image must be accepted.
@@ -98,8 +103,7 @@ and keeps running so the phone can find out why:
   the watch is stuck in it: the stock image is invalid and the SWS pin is
   unusable. That's why the restore runs first, before the radio, with
   nothing but the flash driver. It's also why the build uses the SDK and
-  config that the LT715 project runs on real TLSR8232 hardware. The
-  rehearsal on a spare device exists for this.
+  config that the LT715 project runs on real TLSR8232 hardware.
 - **Power must stay up during step 4's erase.** The test assumes an
   interrupted erase leaves each byte either old or `0xFF`. A cell caught
   halfway could in theory read back as `0x4B`. Keep the watch on its

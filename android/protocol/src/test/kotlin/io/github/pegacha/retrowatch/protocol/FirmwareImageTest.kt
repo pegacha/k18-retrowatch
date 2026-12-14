@@ -81,6 +81,24 @@ class FirmwareImageTest {
         assertRefused({ image.withIdentity("AA:BB:CC:11:22:33", ByteArray(20)) }, "device information")
     }
 
+    /**
+     * The real packed dumper, when DUMPER_IMAGE names it (it isn't in the repo: it holds
+     * Telink's library code). Run before sending an image to the watch.
+     */
+    @Test
+    fun realDumperImage() {
+        val path = System.getenv("DUMPER_IMAGE") ?: return
+        val image = FirmwareImage.from(java.io.File(path).readBytes())
+        assertTrue(image.isDumper)
+        assertTrue(image.hasIdentityBlock)
+
+        val filled = image.withIdentity("AA:BB:CC:11:22:33", hex(STOCK_DEVICE_INFO))
+        val result = ModelWatch().receive(TelinkOta.allPackets(filled.bytes()))
+
+        assertTrue(result.accepted)
+        println("DUMPER_IMAGE accepted: ${image.size} bytes, ${TelinkOta.dataPackets(filled.bytes()).size} packets")
+    }
+
     // The same synthetic build pack.py was given: counting bytes, a header, the dumper's
     // signature at 0x40 and a blank identity block at 0x50.
     private fun raw(): ByteArray {

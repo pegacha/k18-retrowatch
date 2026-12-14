@@ -6,6 +6,9 @@ binary. Fails loudly when:
 
 - any function other than the expected ones refers to a flash write or erase
   primitive, directly or through the SDK routines that wrap them;
+- the flash driver's inner routines, or anything they call, aren't in RAM:
+  while the chip talks to its flash it can't fetch code from it, so a call
+  out of RAM there would crash in the middle of an erase or write;
 - the backup area isn't two whole sectors inside the image;
 - the image header, signature or identity block isn't where the firmware and
   pack.py expect it.
@@ -46,6 +49,15 @@ ALLOWED_REFERRERS = {
     "blc_smp_param_Cleanflash": {"blc_smp_param_initFlashAddr", "bls_smp_enableParing"},
 }
 
+# The SDK flash driver's inner routines: each does a whole flash command with
+# interrupts off and the flash unavailable for code, including the wait for
+# an erase or write to finish (drivers/5316/flash.c). They and everything they
+# call must run from RAM. The outer functions only prepare and call them.
+FLASH_DRIVER = ["flash_mspi_read_ram", "flash_mspi_write_ram"]
+
+SECTION_LINE = re.compile(r"^Disassembly of section (\S+):$")
+CALL_LINE = re.compile(r"^\s+[0-9a-f]+: R_TC32_CALL\s+(\S+)$")
+BRANCH_LINE = re.compile(r"\ttjl\t[0-9a-f]+ <([^>+]+)")
 FUNCTION_LINE = re.compile(r"^([0-9a-f]+) <([^>]+)>:$")
 RELOCATION_LINE = re.compile(r"^\s+[0-9a-f]+: R_TC32_\w+\s+(\S+)$")
 
@@ -66,6 +78,45 @@ def referrers(disassembly_path):
                 target = match.group(1).split("+")[0]
                 found.setdefault(target, set()).add(current)
     return found
+
+
+def sections_and_calls(disassembly_path):
+    """Maps each function to its section, and to the functions it calls."""
+    section_of, calls = {}, {}
+    section = current = None
+    with open(disassembly_path, encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            line = line.rstrip("\n")
+            match = SECTION_LINE.match(line)
+            if match:
+                section = match.group(1)
+                continue
+            match = FUNCTION_LINE.match(line)
+            if match:
+                current = match.group(2)
+                section_of[current] = section
+                continue
+            match = CALL_LINE.match(line) or BRANCH_LINE.search(line)
+            if match and current:
+                target = match.group(1).split("+")[0]
+                if target != current:
+                    calls.setdefault(current, set()).add(target)
+    return section_of, calls
+
+
+def check_flash_driver_in_ram(section_of, calls, problems):
+    pending = [name for name in FLASH_DRIVER if name in section_of]
+    if len(pending) != len(FLASH_DRIVER):
+        problems.append("the flash driver's inner routines are missing")
+    seen = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        if section_of.get(name) != ".ram_code":
+            problems.append(f"{name} runs from flash ({section_of.get(name)}) but the flash driver needs it")
+        pending.extend(calls.get(name, ()))
 
 
 def symbols(symbol_path):
@@ -129,6 +180,7 @@ def main():
 
     problems = []
     check_writers(referrers(disassembly_path), problems)
+    check_flash_driver_in_ram(*sections_and_calls(disassembly_path), problems)
     check_layout(symbols(symbol_path), image, problems)
 
     if problems:

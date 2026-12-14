@@ -1,6 +1,9 @@
 package io.github.pegacha.retrowatch.ui
 
+import android.annotation.SuppressLint
 import android.app.Application
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -139,6 +142,8 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
             checks += SendCheck("Image fits the watch's update area (${MAX_STOCK_UPDATE / 1024} KB)", image != null && image.size <= MAX_STOCK_UPDATE)
             checks += SendCheck("Battery at least $MIN_BATTERY% (now ${status.batteryPercent ?: "?"}%)",
                 (status.batteryPercent ?: 0) >= MIN_BATTERY)
+            checks += SendCheck("Not paired in Android's Bluetooth settings (the dumper can't encrypt a link)",
+                status.savedAddress != null && !isBonded(status.savedAddress))
         }
         checks += SendCheck("Nothing else is being sent or read", state.transfer?.finished != false && !state.dump.running)
         return checks
@@ -311,6 +316,17 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
                 null
             }
         }
+    }
+
+    /**
+     * A bonded phone encrypts the link as soon as it connects, and the dumper has pairing switched
+     * off, so the phone could refuse to talk to it. The app itself never bonds; this catches a
+     * pairing made in Android's Bluetooth settings.
+     */
+    @SuppressLint("MissingPermission") // the app holds the connect permission before this screen opens
+    private fun isBonded(address: String): Boolean {
+        val adapter = getApplication<Application>().getSystemService(BluetoothManager::class.java)?.adapter ?: return false
+        return adapter.getRemoteDevice(address).bondState != BluetoothDevice.BOND_NONE
     }
 
     private fun readSmallFile(uri: Uri): ByteArray {
