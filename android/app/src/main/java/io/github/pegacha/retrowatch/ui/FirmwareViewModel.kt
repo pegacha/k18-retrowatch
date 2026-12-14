@@ -169,17 +169,17 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
 
             val packets = TelinkOta.allPackets(image.bytes())
             _state.update { it.copy(transfer = Transfer(0, packets.size)) }
-            val sent = watchManager.sendFirmwareUpdate(packets) { count ->
+            val stopped = watchManager.sendFirmwareUpdate(packets) { count ->
                 _state.update { it.copy(transfer = Transfer(count, packets.size)) }
             }
-            val message = if (sent) {
+            val message = if (stopped == null) {
                 "All sent. The watch checks the image and restarts: into the new firmware if it checked out, " +
                     "into the old one if not. The app reconnects by itself."
             } else {
-                "Stopped before the end: the link dropped or the watch gave up. It keeps the firmware it had " +
-                    "and restarts; the app reconnects by itself."
+                "Stopped: $stopped. The watch keeps the firmware it had; it gives up on the update and " +
+                    "restarts within about 30 s, and the app reconnects by itself."
             }
-            Log.i(TAG, "Transfer of ${packets.size} packets: ${if (sent) "complete" else "stopped"}")
+            Log.i(TAG, "Transfer of ${packets.size} packets: ${stopped ?: "complete"}")
             _state.update { state -> state.copy(transfer = state.transfer?.copy(finished = true, message = message)) }
         }
     }

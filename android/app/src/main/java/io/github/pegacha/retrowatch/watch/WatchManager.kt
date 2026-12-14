@@ -169,13 +169,14 @@ class WatchManager(
     /**
      * Sends a whole firmware update (see TelinkOta). Everything else the app would send waits
      * until it's over. The watch restarts at the end, pass or fail, so the next connection reads
-     * its services afresh.
+     * its services afresh. Returns null when every packet went out, or why it stopped.
      */
-    suspend fun sendFirmwareUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): Boolean {
-        if (!isConnected) return false
+    suspend fun sendFirmwareUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): String? {
+        if (!isConnected) return "not connected"
         _status.update { it.copy(updating = true) }
         try {
-            connection.requestFastConnection()
+            // No faster-connection request: the vendor app never makes one, and its pace is the
+            // one proven to work with the watch's update code.
             connection.refreshServicesOnNextConnection()
             return connection.writeUpdate(packets, onProgress)
         } finally {
