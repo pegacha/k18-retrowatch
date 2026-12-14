@@ -64,6 +64,24 @@ function Invoke-Checked {
     }
 }
 
+# Flashes the StickS3. If its current firmware won't let esptool reset it into
+# download mode, asks for the button and tries again.
+function Install-StickFirmware {
+    param([string]$Python)
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $port = Wait-StickPort
+        Write-Host "StickS3 on $port"
+        & $Python -m esptool --chip esp32s3 --port $port write_flash 0x0 swsdump_sticks3.merged.bin
+        if ($LASTEXITCODE -eq 0) {
+            return
+        }
+        Write-Host ""
+        Write-Host "Put the StickS3 in download mode: hold its side button about 2 s, until the green LED blinks." -ForegroundColor Yellow
+        Read-Host "Then press Enter to try again"
+    }
+    throw "Flashing the StickS3 failed three times."
+}
+
 $python = Find-Python
 
 Write-Host "`n== Getting the files into $workFolder"
@@ -78,9 +96,8 @@ try {
     Invoke-Checked $python @("-m", "pip", "install", "--quiet", "--user", "pyserial", "esptool") "Installing the Python packages"
 
     Write-Host "`n== Flashing the StickS3"
-    $port = Wait-StickPort
-    Write-Host "StickS3 on $port"
-    Invoke-Checked $python @("-m", "esptool", "--chip", "esp32s3", "--port", $port, "write_flash", "0x0", "swsdump_sticks3.merged.bin") "Flashing the StickS3 (hold its side button 2 s until the green LED blinks, then run this again)"
+    Install-StickFirmware $python
+    Write-Host "If the StickS3's screen stays dark, press its side button once to restart it."
     Start-Sleep -Seconds 4
     $port = Wait-StickPort
 
