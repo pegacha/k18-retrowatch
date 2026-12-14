@@ -20,7 +20,7 @@ MAX_READS_PER_CHUNK = 10
 FIRMWARE_VERSION = "swsdump-sticks3 1"
 
 COMMAND_TIMEOUT_S = 5
-CONNECT_TIMEOUT_S = 30
+CONNECT_TIMEOUT_S = 90
 
 
 class ProgrammerError(Exception):
@@ -135,7 +135,7 @@ def main():
         programmer = Programmer(port)
         try:
             programmer.check_version()
-            print("Connecting (press the watch's button if this takes long)...")
+            print("Connecting. Press the watch's button a few times if this takes long...")
             chip_id = programmer.connect()
             print(f"Chip ID {chip_id:04X}")
 

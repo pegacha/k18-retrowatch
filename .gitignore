@@ -11,6 +11,7 @@ tools/jadx/
 # Flash dumps hold the vendor's firmware, so they stay private too.
 backup/
 *.bin
+!tools/swsdump/swsdump_sticks3.merged.bin
 # Its hash and source are recorded in the Obsidian notes.
 vendor_apk/
 decompiled/

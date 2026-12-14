@@ -6,11 +6,12 @@
 // never sends a flash erase or write command, and it only writes the few
 // chip registers needed to halt the CPU and drive the flash's SPI bus.
 //
-// Wiring, through the StickS3's Grove port:
-//   black  GND  -> watch GND
-//   yellow G9   -> SWS (TLSR8232 pin 1), ideally through a 1 kOhm resistor
-//   white  G10  -> RESETB (TLSR8232 pin 26 on the 32-pin chip), optional
-//   red    5V   -> leave unconnected
+// Wiring:
+//   GND        -> watch GND
+//   G1         -> SWS (TLSR8232 pin 1). A 330 Ohm to 1 kOhm resistor in
+//                 series is safer but not required.
+//   G10        -> RESETB (TLSR8232 pin 26 on the 32-pin chip), optional
+// Nothing else: the watch runs on its own battery.
 //
 // The wire protocol follows what pvvx, rbaron and David Given worked out
 // (pvvx/TlsrTools, rbaron/m6-reveng, davidgiven/telinkdebugger):
@@ -45,8 +46,8 @@ namespace {
 
 constexpr char kVersion[] = "swsdump-sticks3 1";
 
-constexpr gpio_num_t kSwsPin = GPIO_NUM_9;
-constexpr gpio_num_t kResetPin = GPIO_NUM_10;
+constexpr gpio_num_t kSwsPin = GPIO_NUM_1;  // Hat header
+constexpr gpio_num_t kResetPin = GPIO_NUM_10;  // Grove, white wire
 constexpr uint32_t kSwsMask = 1UL << kSwsPin;
 
 // Chip registers, as seen through SWS.
@@ -71,7 +72,7 @@ constexpr uint8_t kWriteFlag = 0x00;
 constexpr uint8_t kReadFlag = 0x80;
 
 constexpr size_t kMaxReadLength = 256;
-constexpr uint32_t kConnectTimeoutMs = 10000;
+constexpr uint32_t kConnectTimeoutMs = 30000;
 
 // Pulse timing, in CPU cycles. Set up in setup() from the CPU clock.
 uint32_t cyclesPerMicrosecond = 240;
@@ -195,7 +196,8 @@ IRAM_ATTR int receiveByte() {
 }
 
 // ---------------------------------------------------------------------------
-// Register access.
+// Register access. The transfers run with interrupts off, so they live in
+// IRAM too: a flash cache miss mid-transfer would stretch the pulses.
 
 // The only registers this firmware may write. Everything else on the chip,
 // RAM and flash included, stays untouched.
@@ -212,7 +214,7 @@ bool mayWrite(uint16_t address, size_t length) {
   return true;
 }
 
-void writeRegisters(uint16_t address, const uint8_t* data, size_t length) {
+IRAM_ATTR void writeRegisters(uint16_t address, const uint8_t* data, size_t length) {
   if (!mayWrite(address, length)) {
     Serial.printf("# refused write to %04X\n", address);
     return;
@@ -233,7 +235,7 @@ void writeRegister(uint16_t address, uint8_t value) {
   writeRegisters(address, &value, 1);
 }
 
-bool readRegisters(uint16_t address, uint8_t* data, size_t length) {
+IRAM_ATTR bool readRegisters(uint16_t address, uint8_t* data, size_t length) {
   bool ok = true;
   portENTER_CRITICAL(&wireLock);
   sendWord(kCommandWord | kStartTransfer);
@@ -316,8 +318,9 @@ void pulseReset() {
 }
 
 // Keeps halting the CPU until the chip ID reads back. Works right after a
-// reset, and also without the reset wire as long as the watch wakes up now
-// and then (SWS is off while the chip sleeps).
+// reset, and also without the reset wire: SWS is off while the chip sleeps,
+// but the watch wakes often (button presses, Bluetooth), and one halt that
+// lands while it's awake keeps it awake.
 bool haltUntilIdReads(uint16_t* id, uint32_t timeoutMs) {
   uint32_t start = millis();
   while (millis() - start < timeoutMs) {
@@ -478,7 +481,9 @@ void setup() {
   sws.mode = GPIO_MODE_INPUT_OUTPUT;
   sws.pull_up_en = GPIO_PULLUP_ENABLE;
   gpio_config(&sws);
-  gpio_set_drive_capability(kSwsPin, GPIO_DRIVE_CAP_1);
+  // Weakest drive: if the watch's firmware drives the pin too, little
+  // current flows even without a series resistor.
+  gpio_set_drive_capability(kSwsPin, GPIO_DRIVE_CAP_0);
   release();
 
   // RESETB: open drain, so it only ever pulls low.

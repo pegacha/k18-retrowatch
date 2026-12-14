@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15">
+  <rect width="900" height="560" fill="#ffffff"/>
+  <text x="450" y="34" text-anchor="middle" font-size="21" font-weight="600" fill="#222">Dumping the KW18's flash with an M5StickS3</text>
+
+  <!-- StickS3 -->
+  <rect x="40" y="90" width="170" height="300" rx="22" fill="#f2f2f2" stroke="#555" stroke-width="2"/>
+  <text x="125" y="130" text-anchor="middle" font-weight="600" fill="#222">M5StickS3</text>
+  <rect x="70" y="150" width="110" height="150" rx="6" fill="#dfe6ee" stroke="#888"/>
+  <text x="125" y="230" text-anchor="middle" fill="#555" font-size="13">screen</text>
+  <text x="125" y="378" text-anchor="middle" fill="#555" font-size="13">USB-C to the PC</text>
+  <rect x="210" y="190" width="26" height="110" fill="#ddd" stroke="#555"/>
+  <text x="244" y="316" fill="#555" font-size="12">Hat header</text>
+
+  <!-- Grove wires -->
+  <line x1="236" y1="205" x2="330" y2="205" stroke="#111" stroke-width="5"/>
+  <line x1="236" y1="230" x2="330" y2="230" stroke="#d4a900" stroke-width="5"/>
+
+  <!-- labels on wires -->
+  <text x="250" y="198" font-size="12" fill="#111">GND (pin 1)</text>
+  <text x="250" y="223" font-size="12" fill="#7a6200">G1 (pin 7)</text>
+
+  <!-- black to GND -->
+  <polyline points="330,205 380,205 380,470 600,470" fill="none" stroke="#111" stroke-width="3"/>
+  <!-- G1 to pin 1 -->
+  <text x="420" y="250" text-anchor="middle" font-size="12" fill="#7a6200">(a 330 Ω–1 kΩ resistor is safer)</text>
+  <polyline points="330,230 560,230 560,214 600,214" fill="none" stroke="#d4a900" stroke-width="3"/>
+
+  <!-- Watch board -->
+  <rect x="540" y="62" width="330" height="438" rx="14" fill="#e8f3ea" stroke="#3a7a48" stroke-width="2"/>
+  <text x="705" y="85" text-anchor="middle" font-weight="600" fill="#24502f">Watch board (marked KW28)</text>
+
+  <!-- QFN32 chip -->
+  <rect x="610" y="150" width="190" height="190" rx="6" fill="#2b2b2b"/>
+  <circle cx="630" cy="170" r="6" fill="#bbb"/>
+  <text x="705" y="240" text-anchor="middle" fill="#eee" font-size="15">TLSR8232</text>
+  <text x="705" y="260" text-anchor="middle" fill="#aaa" font-size="12">32 pins, 8 per side</text>
+  <!-- left pins 1-8 -->
+  <g fill="#c9c9c9">
+    <rect x="600" y="160" width="10" height="9"/><rect x="600" y="182" width="10" height="9"/>
+    <rect x="600" y="204" width="10" height="9"/><rect x="600" y="226" width="10" height="9"/>
+    <rect x="600" y="248" width="10" height="9"/><rect x="600" y="270" width="10" height="9"/>
+    <rect x="600" y="292" width="10" height="9"/><rect x="600" y="314" width="10" height="9"/>
+    <!-- top pins 32..25, left to right -->
+    <rect x="621" y="140" width="9" height="10"/><rect x="643" y="140" width="9" height="10"/>
+    <rect x="665" y="140" width="9" height="10"/><rect x="687" y="140" width="9" height="10"/>
+    <rect x="709" y="140" width="9" height="10"/><rect x="731" y="140" width="9" height="10"/>
+    <rect x="753" y="140" width="9" height="10"/><rect x="775" y="140" width="9" height="10"/>
+  </g>
+  <!-- highlighted pins -->
+  <rect x="600" y="160" width="10" height="9" fill="#d4a900"/>
+  <polyline points="600,214 580,214 580,164 600,164" fill="none" stroke="#d4a900" stroke-width="3"/>
+  <text x="590" y="150" text-anchor="end" font-size="13" fill="#7a6200" font-weight="600">pin 1 = SWS</text>
+    <text x="705" y="362" text-anchor="middle" font-size="12" fill="#24502f">pin 1 is next to the dot; count down that side.</text>
+  <text x="705" y="378" text-anchor="middle" font-size="12" fill="#24502f">No reset wire needed.</text>
+
+  <!-- pads -->
+  <rect x="600" y="455" width="70" height="30" rx="4" fill="#d9a441" stroke="#8a6116"/>
+  <text x="635" y="475" text-anchor="middle" font-size="13">GND</text>
+  <text x="635" y="447" text-anchor="middle" font-size="11" fill="#24502f">"-5V" pad?</text>
+  <rect x="690" y="455" width="50" height="30" rx="4" fill="#d9a441" stroke="#8a6116"/>
+  <text x="715" y="475" text-anchor="middle" font-size="13">VDD</text>
+  <rect x="750" y="455" width="50" height="30" rx="4" fill="#d9a441" stroke="#8a6116"/>
+  <text x="775" y="475" text-anchor="middle" font-size="13">SDA</text>
+  <rect x="810" y="455" width="50" height="30" rx="4" fill="#d9a441" stroke="#8a6116"/>
+  <text x="835" y="475" text-anchor="middle" font-size="13">SCL</text>
+  <text x="780" y="440" text-anchor="middle" font-size="11" fill="#24502f">leave these alone</text>
+
+  <!-- notes -->
+  <text x="40" y="430" font-size="14" fill="#222" font-weight="600">Before you start</text>
+  <text x="40" y="453" font-size="13" fill="#333">1. Watch on its own battery. Only GND and G1 connect.</text>
+  <text x="40" y="474" font-size="13" fill="#333">2. Meter: the GND pad reads 0 V to battery minus.</text>
+  <text x="40" y="495" font-size="13" fill="#333">3. Meter: G1 at 3.3 V or less, StickS3 on.</text>
+  <text x="40" y="516" font-size="13" fill="#333">4. Without a resistor, don't leave SWS hooked up</text>
+  <text x="58" y="534" font-size="13" fill="#333">up while the watch runs normally.</text>
+</svg>
