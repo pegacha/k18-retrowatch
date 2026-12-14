@@ -70,6 +70,9 @@ def stock_update(packets):
         if crc16(packet[:18]) != packet[18] | (packet[19] << 8) or index != last_index + 1:
             return False, flash
         if index == 0:
+            # otaWrite+0x15c: 0x5D needs byte 7 = 2; 0 means no check; anything else fails.
+            if data[6] not in (0x00, 0x5D) or (data[6] == 0x5D and data[7] != 0x02):
+                return False, flash
             check_enabled = data[6] == 0x5D
         if index == 1:
             size = struct.unpack_from("<I", data, 8)[0]
@@ -104,6 +107,11 @@ def main():
 
     plain = pack.pack(raw, crc_check=False)
     check("image without the CRC check is accepted", stock_update(vendor_packets(plain))[0])
+
+    wrong_marker = bytearray(image)
+    wrong_marker[7] = 0x00
+    check("0x5D without byte 7 = 2 is refused at the first packet",
+          not stock_update(vendor_packets(bytes(wrong_marker)))[0])
 
     check("the raw build is refused (size is a multiple of 16)",
           not stock_update(vendor_packets(raw))[0])

@@ -86,6 +86,10 @@ class WatchConnection(
     @Volatile
     private var lastFailure: String? = null
 
+    /** True once the watch has answered the current operation, even with an error. */
+    @Volatile
+    private var watchAnswered = false
+
     /** Set when the watch's firmware is about to change, so its service list must be read afresh. */
     @Volatile
     private var refreshServices = false
@@ -189,9 +193,14 @@ class WatchConnection(
      * has cleared isn't public). When Android is too busy to take a packet, it's tried again; a
      * packet the watch already has is ignored by it. [onProgress] gets the number written.
      *
+     * Android counts a packet as written once it's in the phone's own buffer, so on its own a
+     * transfer could run far ahead of the watch. So after packet [firstCheck] and then every
+     * [checkEvery] packets, the watch must answer a read. Requests on a link are handled in
+     * order, so an answer means it has taken every packet before it without restarting.
+     *
      * Returns null when every packet is written, or why it stopped, as when the watch restarts.
      */
-    suspend fun writeUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): String? {
+    suspend fun writeUpdate(packets: List<ByteArray>, firstCheck: Int, checkEvery: Int, onProgress: (Int) -> Unit): String? {
         packets.forEachIndexed { index, packet ->
             var attempt = 0
             while (true) {
@@ -214,9 +223,36 @@ class WatchConnection(
                 }
                 delay(RETRY_DELAY_MS)
             }
-            onProgress(index + 1)
+            val written = index + 1
+            val lastPacket = written == packets.size
+            if (!lastPacket && (written == firstCheck || (written > firstCheck && (written - firstCheck) % checkEvery == 0))) {
+                if (!watchIsAlive()) return "the watch stopped answering after packet $written of ${packets.size}"
+            }
+            onProgress(written)
         }
         return null
+    }
+
+    /**
+     * Reads the update characteristic (the Telink code answers without side effects), or the
+     * battery level if Android won't read that one. Any answer counts, even "not permitted".
+     * True if the watch answered, or if there's nothing it could be asked.
+     */
+    private suspend fun watchIsAlive(): Boolean {
+        val characteristics = listOf(
+            WatchUuids.TELINK_OTA_SERVICE to WatchUuids.TELINK_OTA_DATA,
+            WatchUuids.BATTERY_SERVICE to WatchUuids.BATTERY_LEVEL,
+        )
+        for ((service, uuid) in characteristics) {
+            runOperation(gatt) { gatt ->
+                val characteristic = gatt.getService(service)?.getCharacteristic(uuid) ?: return@runOperation false
+                gatt.readCharacteristic(characteristic)
+            }
+            if (watchAnswered) return true
+            if (lastFailure != REFUSED) return false
+        }
+        Log.w(TAG, "Nothing to read for a check; carrying on without it")
+        return linkUp
     }
 
     /** Asks for the shortest connection interval, for transfers. Android relaxes it again on its own. */
@@ -275,11 +311,13 @@ class WatchConnection(
         }
         if (!started) {
             pendingOperation = null
+            watchAnswered = false
             lastFailure = REFUSED
             return@withLock null
         }
 
         lastFailure = null
+        watchAnswered = false
         val value = withTimeoutOrNull(OPERATION_TIMEOUT_MS) { result.await() }
         if (value == null && lastFailure == null) lastFailure = if (linkUp) "no confirmation from Android" else "the link dropped"
         pendingOperation = null
@@ -421,6 +459,7 @@ class WatchConnection(
             value: ByteArray,
             status: Int,
         ) {
+            watchAnswered = true
             finishOperation(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
         }
 
@@ -432,6 +471,7 @@ class WatchConnection(
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
+            watchAnswered = true
             finishOperation(if (status == BluetoothGatt.GATT_SUCCESS) characteristic.value else null)
         }
 

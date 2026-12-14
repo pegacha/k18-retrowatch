@@ -7,7 +7,10 @@ The stock update code (Telink 8232 SDK, ble_ll_ota.o) wants:
   which leaves the last 16-byte packet holding just those 4 bytes;
 - if byte 6 is 0x5D, a CRC-32 in those 4 bytes: zlib's CRC-32 without the
   final inversion, over everything before them. Any mismatch makes the watch
-  refuse the update and keep its stock firmware.
+  refuse the update and keep its stock firmware. With 0x5D, byte 7 must be
+  0x02, or the watch refuses the image at its first packet (seen on the KW18,
+  2026-12-14: the watch restarted at once, twice);
+- with byte 6 = 0x00, no CRC check. Any other value is refused.
 
 The identity block ("KW18IDNT", see dump_service.c) gets the watch's own
 Bluetooth address and its stock device-info reply with the version lowered,
@@ -28,6 +31,8 @@ import zlib
 SIZE_OFFSET = 0x18
 CHECK_OFFSET = 6
 CHECK_ENABLED = 0x5D
+CHECK_VERSION_OFFSET = 7
+CHECK_VERSION = 0x02  # required with CHECK_ENABLED
 MARKER = b"KNLT"
 IDENTITY_MARKER = b"KW18IDNT"
 PACKET_SIZE = 20
@@ -73,6 +78,8 @@ def pack(raw, crc_check=True):
 
     image.extend(b"\xff" * (-len(image) % 16))
     image[CHECK_OFFSET] = CHECK_ENABLED if crc_check else 0x00
+    if crc_check:
+        image[CHECK_VERSION_OFFSET] = CHECK_VERSION
     struct.pack_into("<I", image, SIZE_OFFSET, len(image) + 4)
     crc = telink_crc32(bytes(image)) if crc_check else 0xFFFFFFFF
     image.extend(struct.pack("<I", crc))

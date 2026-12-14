@@ -12,8 +12,9 @@ class InvalidImageException(message: String) : Exception(message)
  * - the size at offset 0x18, equal to the file's length, whose last packet index must equal
  *   size / 16, so the length is never a multiple of 16;
  * - byte 6 = 0x5D, which turns on a CRC-32 over everything before the last 16-byte packet, stored
- *   in that packet's first 4 bytes. The watch can run without it; the app never sends an image
- *   without it.
+ *   in that packet's first 4 bytes, together with byte 7 = 0x02: with any other byte 7 the watch
+ *   refuses the image at its first packet. The watch can run without the check; the app never
+ *   sends an image without it.
  *
  * `firmware/dumper/pack.py` makes such an image from a build.
  */
@@ -64,6 +65,8 @@ class FirmwareImage private constructor(private val bytes: ByteArray) {
 
         private const val CHECK_OFFSET = 6
         private const val CHECK_ENABLED = 0x5D
+        private const val CHECK_VERSION_OFFSET = 7
+        private const val CHECK_VERSION = 0x02
         private const val SIZE_OFFSET = 0x18
         private val MARKER = "KNLT".toByteArray()
         private val DUMPER_SIGNATURE = "KW18-dumper-".toByteArray()
@@ -80,6 +83,9 @@ class FirmwareImage private constructor(private val bytes: ByteArray) {
             }
             if (bytes[CHECK_OFFSET].toInt() and 0xFF != CHECK_ENABLED || bytes.size % TelinkOta.DATA_SIZE != 4) {
                 throw InvalidImageException("The image has no CRC check. Pack it with firmware/dumper/pack.py.")
+            }
+            if (bytes[CHECK_VERSION_OFFSET].toInt() and 0xFF != CHECK_VERSION) {
+                throw InvalidImageException("Byte 7 of the image isn't 0x02, so the watch would refuse it. Pack it again with firmware/dumper/pack.py.")
             }
             val stored = readLittleEndian(bytes, crcOffset(bytes.size))
             if (stored != telinkCrc32(bytes, crcOffset(bytes.size))) {

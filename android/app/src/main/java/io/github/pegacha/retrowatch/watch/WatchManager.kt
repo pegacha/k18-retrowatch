@@ -175,10 +175,13 @@ class WatchManager(
         if (!isConnected) return "not connected"
         _status.update { it.copy(updating = true) }
         try {
-            // No faster-connection request: the vendor app never makes one, and its pace is the
-            // one proven to work with the watch's update code.
+            // The watch drops an update that isn't finished about 30 s after its start packet
+            // (safely: it keeps its firmware), so the transfer can't be slow.
+            connection.requestFastConnection()
             connection.refreshServicesOnNextConnection()
-            return connection.writeUpdate(packets, onProgress)
+            // Checks after the start packet and the first two data packets (the header, which the
+            // watch checks first), then every 4 KB.
+            return connection.writeUpdate(packets, firstCheck = 3, checkEvery = 256, onProgress = onProgress)
         } finally {
             _status.update { it.copy(updating = false) }
         }

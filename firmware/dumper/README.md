@@ -11,7 +11,9 @@ firmware over Bluetooth when the SWS debug pin can't be used.
 3. If anything stops step 1, it **stays reachable and accepts a new image**
    through the same Telink update service.
 
-**Status: built and tested off the watch only.** It has never run on real
+**Status: built and tested off the watch only.** Three early tries on the
+KW18 were refused at the first packet because the packed header had byte 7 = 0
+instead of 2 (fixed; the watch kept its firmware each time). It has never run on real
 hardware. There's no spare TLSR8232 device to rehearse on, so the first run
 will be on the KW18 itself; everything that runs before the restore is
 finished has been kept to the SDK's own start-up and checked as far as it can

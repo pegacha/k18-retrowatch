@@ -17,7 +17,7 @@ class FirmwareImageTest {
         val image = FirmwareImage.from(packed(raw()))
 
         assertEquals(148, image.size)
-        assertEquals("0B 00 73 95", image.bytes().takeLast(4).toByteArray().toHex())
+        assertEquals("EA B7 B0 8B", image.bytes().takeLast(4).toByteArray().toHex())
         assertTrue(image.isDumper)
         assertTrue(image.hasIdentityBlock)
     }
@@ -39,6 +39,15 @@ class FirmwareImageTest {
 
         assertRefused(bytes, "damaged")
         assertFalse(ModelWatch().receive(TelinkOta.allPackets(bytes)).accepted)
+    }
+
+    @Test
+    fun refusesTheCheckWithoutItsSecondByte() {
+        // What pack.py made before 2026-12-14: the KW18 restarted at the first packet.
+        val bytes = packed(raw())
+        bytes[7] = 0
+        assertFalse(ModelWatch().receive(TelinkOta.allPackets(bytes)).accepted)
+        assertRefused(bytes, "Byte 7")
     }
 
     @Test
@@ -68,7 +77,7 @@ class FirmwareImageTest {
             "01332211ccbbaa0c0100aabbcc1122330018010100000000000000",
             bytes.copyOfRange(0x58, 0x58 + 27).joinToString("") { "%02x".format(it) },
         )
-        assertEquals("1D 90 BA 54", bytes.takeLast(4).toByteArray().toHex())
+        assertEquals("FC 27 79 4A", bytes.takeLast(4).toByteArray().toHex())
         assertTrue(ModelWatch().receive(TelinkOta.allPackets(bytes)).accepted)
         // The original is left alone.
         assertEquals(0xFF.toByte(), image.bytes()[0x58])
@@ -115,6 +124,7 @@ class FirmwareImageTest {
     private fun packed(raw: ByteArray): ByteArray {
         val padded = raw + ByteArray((16 - raw.size % 16) % 16) { 0xFF.toByte() }
         padded[6] = 0x5D
+        padded[7] = 0x02
         val size = padded.size + 4
         for (i in 0 until 4) padded[0x18 + i] = (size shr (8 * i)).toByte()
         val crc = FirmwareImage.telinkCrc32(padded, padded.size)
@@ -184,7 +194,13 @@ class ModelWatch {
             val data = packet.copyOfRange(2, 18)
             val sent = u8(packet, 18) or (u8(packet, 19) shl 8)
             if (TelinkOta.crc16(packet, 18) != sent || index != lastIndex + 1) return Result(false, flash.toByteArray())
-            if (index == 0) checkEnabled = u8(data, 6) == 0x5D
+            if (index == 0) {
+                // otaWrite+0x15c: 0x5D needs byte 7 = 2; 0 means no check; anything else fails.
+                if (u8(data, 6) !in listOf(0x00, 0x5D) || (u8(data, 6) == 0x5D && u8(data, 7) != 0x02)) {
+                    return Result(false, flash.toByteArray())
+                }
+                checkEnabled = u8(data, 6) == 0x5D
+            }
             if (index == 1) size = (0 until 4).sumOf { u8(data, 8 + it).toLong() shl (8 * it) }
             if (checkEnabled) {
                 if (size == 0L || index < (size shr 4)) {
