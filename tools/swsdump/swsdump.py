@@ -49,8 +49,17 @@ class Programmer:
             elif line.startswith("ERR"):
                 raise ProgrammerError(f"'{text}' failed: {line[4:]}")
 
-    def check_version(self):
-        version = self.command("version")
+    def wait_until_ready(self, attempts=10):
+        """Waits for the firmware to answer, giving the StickS3 time to boot."""
+        for _ in range(attempts):
+            try:
+                version = self.command("version", timeout=1)
+                break
+            except ProgrammerError:
+                continue
+        else:
+            raise ProgrammerError("no answer from the StickS3. Press its side button once to "
+                                  "restart it, then try again")
         if version != FIRMWARE_VERSION:
             raise ProgrammerError(f"StickS3 runs '{version}', expected '{FIRMWARE_VERSION}'")
 
@@ -115,6 +124,20 @@ def dump(programmer, start, length):
     return bytes(data)
 
 
+def open_port(name):
+    import serial  # pyserial; imported here so the rest can be used without it
+
+    port = serial.Serial()
+    port.port = name
+    port.baudrate = 115200
+    # On the ESP32-S3's own USB port, DTR and RTS reset the chip (even into
+    # download mode), so open the port with both left low.
+    port.dtr = False
+    port.rts = False
+    port.open()
+    return port
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("port", help="the StickS3's serial port, e.g. COM5 or /dev/ttyACM0")
@@ -129,12 +152,10 @@ def parse_args():
 def main():
     args = parse_args()
 
-    import serial  # pyserial; imported here so the rest can be used without it
-
-    with serial.Serial(args.port, 115200) as port:
+    with open_port(args.port) as port:
         programmer = Programmer(port)
         try:
-            programmer.check_version()
+            programmer.wait_until_ready()
             print("Connecting. Press the watch's button a few times if this takes long...")
             chip_id = programmer.connect()
             print(f"Chip ID {chip_id:04X}")

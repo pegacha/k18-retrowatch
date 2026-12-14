@@ -71,7 +71,7 @@ function Install-StickFirmware {
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         $port = Wait-StickPort
         Write-Host "StickS3 on $port"
-        & $Python -m esptool --chip esp32s3 --port $port write_flash 0x0 swsdump_sticks3.merged.bin
+        & $Python -m esptool --chip esp32s3 --port $port write-flash 0x0 swsdump_sticks3.merged.bin
         if ($LASTEXITCODE -eq 0) {
             return
         }
@@ -88,8 +88,10 @@ Write-Host "`n== Getting the files into $workFolder"
 New-Item -ItemType Directory -Force $workFolder | Out-Null
 Push-Location $workFolder
 try {
+    # The query string skips GitHub's few-minute cache, so a fix pushed just now is picked up.
+    $cacheBuster = [DateTime]::UtcNow.Ticks
     foreach ($file in @("swsdump.py", "swsdump_sticks3.merged.bin")) {
-        Invoke-WebRequest "$sourceUrl/$file" -OutFile $file -UseBasicParsing
+        Invoke-WebRequest "$sourceUrl/${file}?$cacheBuster" -OutFile $file -UseBasicParsing
     }
 
     Write-Host "`n== Installing pyserial and esptool"
@@ -97,8 +99,10 @@ try {
 
     Write-Host "`n== Flashing the StickS3"
     Install-StickFirmware $python
-    Write-Host "If the StickS3's screen stays dark, press its side button once to restart it."
-    Start-Sleep -Seconds 4
+    Write-Host ""
+    Write-Host "Flashed. Press the StickS3's side button once to restart it (its screen stays dark: that's normal)." -ForegroundColor Yellow
+    Read-Host "Then press Enter"
+    Start-Sleep -Seconds 2
     $port = Wait-StickPort
 
     Write-Host "`n== Dumping the watch, twice (press the watch's button if it hangs at 'Connecting')"
