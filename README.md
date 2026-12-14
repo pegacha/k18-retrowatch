@@ -12,12 +12,12 @@ Custom firmware and an Android companion app for the KW18 retro smartwatch
 | Path | What |
 |---|---|
 | `tools/kw18tool/` | PC test console that talks to the watch over Bluetooth |
+| `tools/swsdump/` | reads the watch's flash over its SWS pin, with an M5StickS3 as the programmer |
 | `tools/sync_wiki.py` | publishes the Obsidian notes to the GitHub wiki |
 | `firmware/` | custom firmware (not started yet) |
 | `android/` | RetroWatch Android app (Kotlin, Jetpack Compose). `protocol/` is a plain Kotlin module with the watch protocol and its tests |
-| `backup/` | stock flash dumps, once we have them |
 
-Not in git (see `.gitignore`): Ghidra, jadx, the vendor APK and its decompiled sources.
+Not in git (see `.gitignore`): Ghidra, jadx, the vendor APK and its decompiled sources, and flash dumps (`backup/`, `*.bin`): they hold the vendor's firmware.
 
 ## PC test tool
 

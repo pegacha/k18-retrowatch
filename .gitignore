@@ -8,6 +8,9 @@ ghidra_*/
 tools/jadx/
 
 # Vendor material: large and not ours to redistribute.
+# Flash dumps hold the vendor's firmware, so they stay private too.
+backup/
+*.bin
 # Its hash and source are recorded in the Obsidian notes.
 vendor_apk/
 decompiled/

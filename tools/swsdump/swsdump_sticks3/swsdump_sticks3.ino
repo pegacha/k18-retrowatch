@@ -1,0 +1,505 @@
+// SWS flash reader for Telink TLSR8232 chips, running on an M5StickS3.
+//
+// The StickS3 talks to the watch's SWS (single wire slave) debug pin and
+// reads its flash. A PC script (../swsdump.py) sends commands over USB and
+// saves what comes back. This firmware can only read the watch's flash: it
+// never sends a flash erase or write command, and it only writes the few
+// chip registers needed to halt the CPU and drive the flash's SPI bus.
+//
+// Wiring, through the StickS3's Grove port:
+//   black  GND  -> watch GND
+//   yellow G9   -> SWS (TLSR8232 pin 1), ideally through a 1 kOhm resistor
+//   white  G10  -> RESETB (TLSR8232 pin 26 on the 32-pin chip), optional
+//   red    5V   -> leave unconnected
+//
+// The wire protocol follows what pvvx, rbaron and David Given worked out
+// (pvvx/TlsrTools, rbaron/m6-reveng, davidgiven/telinkdebugger):
+// - The master sends 9-bit words, most significant bit first. Bit 8 marks a
+//   command word (0x5A starts a transfer, 0xFF ends it); data words have it
+//   clear.
+// - A 1 bit is a long low pulse followed by a short high one; a 0 bit is a
+//   short low pulse followed by a long high one (1:4). Each word ends with a
+//   short low pulse.
+// - To read a byte, the master holds the line low for a moment and lets go.
+//   The slave then sends 8 bits the same way, followed by an end pulse.
+// - A transfer is: 0x5A, address high, address low, 0x00 (write) or 0x80
+//   (read), the data bytes (or read slots), then 0xFF.
+//
+// Commands (one per line, every reply ends with a line starting OK or ERR):
+//   connect            reset the watch, halt its CPU, find a working speed
+//   id                 read the chip ID (0x5316 for the TLSR8232)
+//   flashid            read the flash's JEDEC ID
+//   read ADDR LEN      read LEN (1-256) flash bytes from hex address ADDR
+//   unit NS            set the length of a short pulse, in nanoseconds
+//   speed N            set the chip's reply speed register (2-126)
+//   run                let the watch's CPU run again
+//   reset              restart the watch
+//   version            print the firmware version
+
+#include <Arduino.h>
+#include "driver/gpio.h"
+#include "esp_cpu.h"
+#include "soc/gpio_reg.h"
+
+namespace {
+
+constexpr char kVersion[] = "swsdump-sticks3 1";
+
+constexpr gpio_num_t kSwsPin = GPIO_NUM_9;
+constexpr gpio_num_t kResetPin = GPIO_NUM_10;
+constexpr uint32_t kSwsMask = 1UL << kSwsPin;
+
+// Chip registers, as seen through SWS.
+constexpr uint16_t kRegSpiData = 0x000C;     // flash SPI data
+constexpr uint16_t kRegSpiControl = 0x000D;  // bit 0: chip select (1 = idle)
+constexpr uint16_t kRegSoftReset = 0x006F;   // bit 5 resets the whole chip
+constexpr uint16_t kRegChipId = 0x007E;      // 2 bytes, little-endian
+constexpr uint16_t kRegSwsSpeed = 0x00B2;    // slave clocks per bit
+constexpr uint16_t kRegSwsMode = 0x00B3;     // 0x80 during flash reads, as the LT715 tool does
+constexpr uint16_t kRegCpuState = 0x0602;    // 0x05 halts the CPU, 0x88 runs it
+constexpr uint16_t kRegTimerControl = 0x0620;  // 4 bytes; 0 stops the watchdog
+
+constexpr uint16_t kExpectedChipId = 0x5316;  // TLSR8232
+
+constexpr uint8_t kFlashRead = 0x03;
+constexpr uint8_t kFlashReadId = 0x9F;
+
+constexpr uint16_t kCommandWord = 0x100;
+constexpr uint8_t kStartTransfer = 0x5A;
+constexpr uint8_t kEndTransfer = 0xFF;
+constexpr uint8_t kWriteFlag = 0x00;
+constexpr uint8_t kReadFlag = 0x80;
+
+constexpr size_t kMaxReadLength = 256;
+constexpr uint32_t kConnectTimeoutMs = 10000;
+
+// Pulse timing, in CPU cycles. Set up in setup() from the CPU clock.
+uint32_t cyclesPerMicrosecond = 240;
+uint32_t shortPulse = 96;       // 400 ns, as telinkdebugger uses
+uint32_t replyTimeout = 7200;   // 30 us: longest wait for a reply edge
+
+portMUX_TYPE wireLock = portMUX_INITIALIZER_UNLOCKED;
+
+// ---------------------------------------------------------------------------
+// Pin control. Register writes keep the timing tight; these run with
+// interrupts off, so they live in IRAM.
+
+IRAM_ATTR inline uint32_t now() {
+  return esp_cpu_get_cycle_count();
+}
+
+IRAM_ATTR inline void waitUntil(uint32_t time) {
+  while (static_cast<int32_t>(now() - time) < 0) {
+  }
+}
+
+IRAM_ATTR inline void driveLow() {
+  REG_WRITE(GPIO_OUT_W1TC_REG, kSwsMask);
+  REG_WRITE(GPIO_ENABLE_W1TS_REG, kSwsMask);
+}
+
+IRAM_ATTR inline void driveHigh() {
+  REG_WRITE(GPIO_OUT_W1TS_REG, kSwsMask);
+  REG_WRITE(GPIO_ENABLE_W1TS_REG, kSwsMask);
+}
+
+IRAM_ATTR inline void release() {
+  REG_WRITE(GPIO_ENABLE_W1TC_REG, kSwsMask);
+}
+
+IRAM_ATTR inline bool lineIsHigh() {
+  return REG_READ(GPIO_IN_REG) & kSwsMask;
+}
+
+// Waits for the line to reach `high`. Returns false after `timeout` cycles.
+IRAM_ATTR bool waitForLevel(bool high, uint32_t timeout) {
+  uint32_t start = now();
+  while (lineIsHigh() != high) {
+    if (now() - start > timeout) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Bits and words.
+
+IRAM_ATTR void sendWord(uint16_t word) {
+  uint32_t time = now();
+  driveHigh();
+  time += shortPulse;
+  waitUntil(time);
+
+  for (int bit = 8; bit >= 0; --bit) {
+    bool one = word & (1 << bit);
+    driveLow();
+    time += one ? 4 * shortPulse : shortPulse;
+    waitUntil(time);
+    driveHigh();
+    time += one ? shortPulse : 4 * shortPulse;
+    waitUntil(time);
+  }
+
+  // End of word: one short low pulse.
+  driveLow();
+  time += shortPulse;
+  waitUntil(time);
+  driveHigh();
+  time += 4 * shortPulse;
+  waitUntil(time);
+  release();
+}
+
+// Asks the slave for one byte. Returns the byte, or -1 if the reply was
+// missing or unreadable.
+IRAM_ATTR int receiveByte() {
+  // Hold the line low to ask for the byte, then let it go.
+  uint32_t time = now();
+  driveLow();
+  time += 5 * shortPulse;
+  waitUntil(time);
+  driveHigh();
+  time += cyclesPerMicrosecond / 20;  // a quick push up, then the pull-up holds it
+  waitUntil(time);
+  release();
+
+  // Record the slave's pulses: 8 data bits, then usually an end pulse.
+  constexpr int kMaxPulses = 9;
+  uint32_t fallTimes[kMaxPulses];
+  uint32_t riseTimes[kMaxPulses];
+  int pulses = 0;
+  while (pulses < kMaxPulses) {
+    if (!waitForLevel(false, replyTimeout)) {
+      break;
+    }
+    fallTimes[pulses] = now();
+    if (!waitForLevel(true, replyTimeout)) {
+      return -1;  // stuck low
+    }
+    riseTimes[pulses] = now();
+    ++pulses;
+  }
+  if (pulses < 8) {
+    return -1;
+  }
+
+  // A bit is a 1 when its low part is longer than half a bit period.
+  uint32_t period = (fallTimes[pulses - 1] - fallTimes[0]) / (pulses - 1);
+  int value = 0;
+  for (int bit = 0; bit < 8; ++bit) {
+    uint32_t lowTime = riseTimes[bit] - fallTimes[bit];
+    value = (value << 1) | (lowTime > period / 2 ? 1 : 0);
+  }
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// Register access.
+
+// The only registers this firmware may write. Everything else on the chip,
+// RAM and flash included, stays untouched.
+bool mayWrite(uint16_t address, size_t length) {
+  for (size_t i = 0; i < length; ++i) {
+    uint16_t reg = address + i;
+    bool allowed = reg == kRegSpiData || reg == kRegSpiControl || reg == kRegSoftReset ||
+                   reg == kRegSwsSpeed || reg == kRegSwsMode || reg == kRegCpuState ||
+                   (reg >= kRegTimerControl && reg < kRegTimerControl + 4);
+    if (!allowed) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void writeRegisters(uint16_t address, const uint8_t* data, size_t length) {
+  if (!mayWrite(address, length)) {
+    Serial.printf("# refused write to %04X\n", address);
+    return;
+  }
+  portENTER_CRITICAL(&wireLock);
+  sendWord(kCommandWord | kStartTransfer);
+  sendWord(address >> 8);
+  sendWord(address & 0xFF);
+  sendWord(kWriteFlag);
+  for (size_t i = 0; i < length; ++i) {
+    sendWord(data[i]);
+  }
+  sendWord(kCommandWord | kEndTransfer);
+  portEXIT_CRITICAL(&wireLock);
+}
+
+void writeRegister(uint16_t address, uint8_t value) {
+  writeRegisters(address, &value, 1);
+}
+
+bool readRegisters(uint16_t address, uint8_t* data, size_t length) {
+  bool ok = true;
+  portENTER_CRITICAL(&wireLock);
+  sendWord(kCommandWord | kStartTransfer);
+  sendWord(address >> 8);
+  sendWord(address & 0xFF);
+  sendWord(kReadFlag);
+  for (size_t i = 0; i < length && ok; ++i) {
+    int value = receiveByte();
+    if (value < 0) {
+      ok = false;
+    } else {
+      data[i] = value;
+    }
+  }
+  sendWord(kCommandWord | kEndTransfer);
+  portEXIT_CRITICAL(&wireLock);
+  return ok;
+}
+
+bool readChipId(uint16_t* id) {
+  uint8_t bytes[2];
+  if (!readRegisters(kRegChipId, bytes, 2)) {
+    return false;
+  }
+  *id = bytes[0] | (bytes[1] << 8);
+  return true;
+}
+
+void haltCpu() {
+  writeRegister(kRegCpuState, 0x05);
+}
+
+void stopWatchdog() {
+  const uint8_t zeros[4] = {0, 0, 0, 0};
+  writeRegisters(kRegTimerControl, zeros, 4);
+}
+
+// ---------------------------------------------------------------------------
+// Flash access, through the chip's own SPI controller. Only the read and
+// read-ID commands exist here.
+
+void selectFlash(bool selected) {
+  writeRegister(kRegSpiControl, selected ? 0x00 : 0x01);
+}
+
+// Sends `command` (and an address, if `withAddress`), then clocks in
+// `length` bytes.
+bool runFlashCommand(uint8_t command, bool withAddress, uint32_t address, uint8_t* data,
+                     size_t length) {
+  if (command != kFlashRead && command != kFlashReadId) {
+    return false;
+  }
+  selectFlash(true);
+  writeRegister(kRegSpiData, command);
+  if (withAddress) {
+    writeRegister(kRegSpiData, (address >> 16) & 0xFF);
+    writeRegister(kRegSpiData, (address >> 8) & 0xFF);
+    writeRegister(kRegSpiData, address & 0xFF);
+  }
+  writeRegister(kRegSwsMode, 0x80);
+
+  bool ok = true;
+  for (size_t i = 0; i < length && ok; ++i) {
+    writeRegister(kRegSpiData, 0xFF);  // clocks one byte in from the flash
+    ok = readRegisters(kRegSpiData, &data[i], 1);
+  }
+
+  writeRegister(kRegSwsMode, 0x00);
+  selectFlash(false);
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+// Connecting.
+
+void pulseReset() {
+  gpio_set_level(kResetPin, 0);
+  delay(20);
+  gpio_set_level(kResetPin, 1);
+}
+
+// Keeps halting the CPU until the chip ID reads back. Works right after a
+// reset, and also without the reset wire as long as the watch wakes up now
+// and then (SWS is off while the chip sleeps).
+bool haltUntilIdReads(uint16_t* id, uint32_t timeoutMs) {
+  uint32_t start = millis();
+  while (millis() - start < timeoutMs) {
+    haltCpu();
+    if (readChipId(id) && *id == kExpectedChipId) {
+      return true;
+    }
+    yield();
+  }
+  return false;
+}
+
+// Tries the chip's default reply speed first, then every speed setting.
+bool findWorkingSpeed(uint16_t* id) {
+  if (readChipId(id) && *id == kExpectedChipId) {
+    return true;
+  }
+  for (uint8_t speed = 2; speed <= 0x7E; ++speed) {
+    writeRegister(kRegSwsSpeed, speed);
+    if (readChipId(id) && *id == kExpectedChipId) {
+      Serial.printf("# reply speed %u\n", speed);
+      return true;
+    }
+  }
+  return false;
+}
+
+void connectToChip() {
+  pulseReset();
+  uint16_t id = 0;
+  if (!haltUntilIdReads(&id, kConnectTimeoutMs) && !findWorkingSpeed(&id)) {
+    Serial.printf("ERR no reply from the chip (last ID read: %04X)\n", id);
+    return;
+  }
+  stopWatchdog();
+  Serial.printf("OK connected, chip ID %04X\n", id);
+}
+
+// ---------------------------------------------------------------------------
+// Commands.
+
+void printHex(const uint8_t* data, size_t length) {
+  for (size_t i = 0; i < length; ++i) {
+    Serial.printf("%02X", data[i]);
+  }
+}
+
+void readFlashCommand(const char* arguments) {
+  unsigned long address = 0;
+  unsigned long length = 0;
+  if (sscanf(arguments, "%lx %lu", &address, &length) != 2 || length == 0 ||
+      length > kMaxReadLength) {
+    Serial.printf("ERR usage: read ADDR LEN, with LEN 1-%u\n", static_cast<unsigned>(kMaxReadLength));
+    return;
+  }
+  uint8_t data[kMaxReadLength];
+  if (!runFlashCommand(kFlashRead, true, address, data, length)) {
+    Serial.println("ERR read failed");
+    return;
+  }
+  Serial.printf("OK %06lX ", address);
+  printHex(data, length);
+  Serial.println();
+}
+
+void readIdCommand() {
+  uint16_t id;
+  if (readChipId(&id)) {
+    Serial.printf("OK %04X\n", id);
+  } else {
+    Serial.println("ERR no reply");
+  }
+}
+
+void readFlashIdCommand() {
+  uint8_t jedec[3];
+  if (runFlashCommand(kFlashReadId, false, 0, jedec, 3)) {
+    Serial.print("OK ");
+    printHex(jedec, 3);
+    Serial.println();
+  } else {
+    Serial.println("ERR no reply");
+  }
+}
+
+void setUnitCommand(const char* arguments) {
+  unsigned long nanoseconds = 0;
+  if (sscanf(arguments, "%lu", &nanoseconds) != 1 || nanoseconds < 100 || nanoseconds > 5000) {
+    Serial.println("ERR usage: unit NS, with NS 100-5000");
+    return;
+  }
+  shortPulse = cyclesPerMicrosecond * nanoseconds / 1000;
+  Serial.printf("OK unit %lu ns\n", nanoseconds);
+}
+
+void setSpeedCommand(const char* arguments) {
+  unsigned long speed = 0;
+  if (sscanf(arguments, "%lu", &speed) != 1 || speed < 2 || speed > 0x7E) {
+    Serial.println("ERR usage: speed N, with N 2-126");
+    return;
+  }
+  writeRegister(kRegSwsSpeed, speed);
+  Serial.printf("OK speed %lu\n", speed);
+}
+
+void handleLine(const String& line) {
+  String command = line;
+  String arguments = "";
+  int space = line.indexOf(' ');
+  if (space >= 0) {
+    command = line.substring(0, space);
+    arguments = line.substring(space + 1);
+  }
+
+  if (command == "version") {
+    Serial.printf("OK %s\n", kVersion);
+  } else if (command == "connect") {
+    connectToChip();
+  } else if (command == "id") {
+    readIdCommand();
+  } else if (command == "flashid") {
+    readFlashIdCommand();
+  } else if (command == "read") {
+    readFlashCommand(arguments.c_str());
+  } else if (command == "unit") {
+    setUnitCommand(arguments.c_str());
+  } else if (command == "speed") {
+    setSpeedCommand(arguments.c_str());
+  } else if (command == "run") {
+    writeRegister(kRegCpuState, 0x88);
+    Serial.println("OK");
+  } else if (command == "reset") {
+    writeRegister(kRegSoftReset, 0x20);
+    pulseReset();
+    Serial.println("OK");
+  } else {
+    Serial.println("ERR unknown command");
+  }
+}
+
+}  // namespace
+
+void setup() {
+  Serial.begin(115200);
+
+  cyclesPerMicrosecond = getCpuFrequencyMhz();
+  shortPulse = cyclesPerMicrosecond * 400 / 1000;
+  replyTimeout = cyclesPerMicrosecond * 30;
+
+  // Set both outputs high before they are enabled, so neither pin pulls
+  // its line low while the StickS3 starts.
+  gpio_set_level(kSwsPin, 1);
+  gpio_set_level(kResetPin, 1);
+
+  // SWS: input with pull-up; output is switched on only while sending.
+  gpio_config_t sws = {};
+  sws.pin_bit_mask = kSwsMask;
+  sws.mode = GPIO_MODE_INPUT_OUTPUT;
+  sws.pull_up_en = GPIO_PULLUP_ENABLE;
+  gpio_config(&sws);
+  gpio_set_drive_capability(kSwsPin, GPIO_DRIVE_CAP_1);
+  release();
+
+  // RESETB: open drain, so it only ever pulls low.
+  gpio_config_t reset = {};
+  reset.pin_bit_mask = 1ULL << kResetPin;
+  reset.mode = GPIO_MODE_INPUT_OUTPUT_OD;
+  reset.pull_up_en = GPIO_PULLUP_ENABLE;
+  gpio_config(&reset);
+}
+
+void loop() {
+  static String line;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (line.length() > 0) {
+        handleLine(line);
+        line = "";
+      }
+    } else if (line.length() < 64) {
+      line += c;
+    }
+  }
+}
