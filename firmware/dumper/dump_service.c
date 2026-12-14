@@ -12,6 +12,7 @@
 #define READ_BLOCK          16      // flash bytes per read packet
 #define MAX_READ_BLOCKS     0x100   // 4 KB per read command
 #define MAX_CRC_LENGTH      0x1000
+#define OTA_TIMEOUT_US      (200u * 1000 * 1000)
 #define TX_FIFO_LIMIT       10      // leave room in the SDK's 16-entry queue
 #define IDLE_REBOOT_S       600     // restored and nobody connects: back to stock
 #define REBOOT_DELAY_US     300000  // lets the reply go out first
@@ -49,7 +50,7 @@ enum attribute_handle {
 };
 
 // ---------------------------------------------------------------------------
-// Identity, filled in by our app before it sends this image (tools/dumper/
+// Identity, filled in by our app before it sends this image (firmware/dumper/
 // pack.py explains how): the watch's own address, and its stock device-info
 // reply with the version lowered. Then the vendor app would see an older
 // KW18 and offer its update. Volatile, so the build can't fold the blank
@@ -495,6 +496,12 @@ void dump_service_init(const restore_report_t *report)
 	update_allowed = report->state == RESTORE_FAILED && !stock_image_bootable(report);
 	if (update_allowed && report->banks_known) {
 		aim_updates_at_stock_bank(report);
+	}
+	if (update_allowed) {
+		// The SDK's timer runs from the start packet to the end packet and
+		// defaults to 30 s, too short for a stock-sized image. The limit is
+		// 268 s, where the 16 MHz tick count wraps.
+		bls_ota_setTimeout(OTA_TIMEOUT_US);
 	}
 	// Unknown banks: the SDK's own choice (the other bank) stands.
 

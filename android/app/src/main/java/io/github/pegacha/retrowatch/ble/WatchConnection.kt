@@ -52,8 +52,9 @@ class WatchConnection(
     private val _state = MutableStateFlow(ConnectionState.DISCONNECTED)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
+    // Roomy, because the dumper firmware streams flash faster than one packet per connection event.
     private val _incomingPackets = MutableSharedFlow<ByteArray>(
-        extraBufferCapacity = 32,
+        extraBufferCapacity = 256,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
@@ -76,6 +77,10 @@ class WatchConnection(
 
     @Volatile
     private var pendingOperation: CompletableDeferred<ByteArray?>? = null
+
+    /** Set when the watch's firmware is about to change, so its service list must be read afresh. */
+    @Volatile
+    private var refreshServices = false
 
     /** Failed connection attempts in a row; sets how long to wait before the next one. */
     @Volatile
@@ -167,6 +172,41 @@ class WatchConnection(
             if (written == null) return false
         }
         return true
+    }
+
+    /**
+     * Writes firmware update packets to the Telink update service, each after the last one's
+     * write has completed, as the vendor app does. [onProgress] gets the number written so far.
+     * Returns false as soon as one can't be written, as when the watch restarts.
+     */
+    suspend fun writeUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): Boolean {
+        packets.forEachIndexed { index, packet ->
+            val written = runOperation(gatt) { gatt ->
+                val characteristic = gatt.getService(WatchUuids.TELINK_OTA_SERVICE)
+                    ?.getCharacteristic(WatchUuids.TELINK_OTA_DATA)
+                    ?: return@runOperation false
+                writeCharacteristic(gatt, characteristic, packet)
+            }
+            if (written == null) {
+                Log.w(TAG, "Update packet $index of ${packets.size} not written")
+                return false
+            }
+            onProgress(index + 1)
+        }
+        return true
+    }
+
+    /** Asks for the shortest connection interval, for transfers. Android relaxes it again on its own. */
+    fun requestFastConnection() {
+        gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+    }
+
+    /**
+     * The next connection reads the watch's services afresh instead of from Android's cache:
+     * for when its firmware changes but its address stays the same.
+     */
+    fun refreshServicesOnNextConnection() {
+        refreshServices = true
     }
 
     /** Battery percentage from the standard Battery Service, or null if it can't be read. */
@@ -290,6 +330,10 @@ class WatchConnection(
                 BluetoothProfile.STATE_CONNECTED -> {
                     linkUp = true
                     _state.value = ConnectionState.CONNECTING
+                    if (refreshServices) {
+                        refreshServices = false
+                        clearServiceCache(gatt)
+                    }
                     gatt.discoverServices()
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
@@ -373,6 +417,19 @@ class WatchConnection(
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             handleIncoming(characteristic, characteristic.value ?: return)
+        }
+    }
+
+    /**
+     * Android has no public call for this; BluetoothGatt.refresh() is the hidden one firmware
+     * update tools use. If it's missing, discovery may return the old firmware's services.
+     */
+    private fun clearServiceCache(gatt: BluetoothGatt) {
+        try {
+            val refresh = gatt.javaClass.getMethod("refresh")
+            Log.i(TAG, "Service cache cleared: ${refresh.invoke(gatt)}")
+        } catch (e: ReflectiveOperationException) {
+            Log.w(TAG, "Couldn't clear the service cache", e)
         }
     }
 

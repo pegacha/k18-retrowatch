@@ -19,6 +19,9 @@ object WatchUuids {
     /** Standard descriptor used to switch notifications on. */
     val CLIENT_CHARACTERISTIC_CONFIG: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
-    /** Telink OTA service. Not used by the app yet: no firmware writes until a backup exists. */
+    /** Telink update service: only the firmware screen uses it, see [TelinkOta]. */
     val TELINK_OTA_SERVICE: UUID = UUID.fromString("00010203-0405-0607-0809-0a0b0c0d1912")
+
+    /** Update packets, write-without-response. */
+    val TELINK_OTA_DATA: UUID = UUID.fromString("00010203-0405-0607-0809-0a0b0c0d2b12")
 }

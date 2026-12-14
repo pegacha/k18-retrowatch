@@ -58,10 +58,16 @@ fun MainScreen(viewModel: MainViewModel) {
     val setupDone = permissions.allGranted && status.savedAddress != null
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     var choosingAppearance by rememberSaveable { mutableStateOf(false) }
+    var openFirmware by rememberSaveable { mutableStateOf(false) }
 
     AppBackground(appearance.background, appearance.parallax) {
         if (choosingAppearance) {
             AppearanceScreen(appearance, onChange = viewModel::setAppearance, onBack = { choosingAppearance = false })
+            return@AppBackground
+        }
+
+        if (openFirmware) {
+            FirmwareScreen(onBack = { openFirmware = false })
             return@AppBackground
         }
 
@@ -101,7 +107,12 @@ fun MainScreen(viewModel: MainViewModel) {
                         when (shown) {
                             Tab.TODAY -> TodayTab(viewModel, Modifier)
                             Tab.WATCH -> WatchTab(viewModel, Modifier)
-                            Tab.SETTINGS -> SettingsTab(viewModel, Modifier, onOpenAppearance = { choosingAppearance = true })
+                            Tab.SETTINGS -> SettingsTab(
+                                viewModel,
+                                Modifier,
+                                onOpenAppearance = { choosingAppearance = true },
+                                onOpenFirmware = { openFirmware = true },
+                            )
                             Tab.PHONE -> PhoneTab(viewModel, Modifier, onChooseNotificationApps = { choosingNotificationApps = true })
                         }
                     }

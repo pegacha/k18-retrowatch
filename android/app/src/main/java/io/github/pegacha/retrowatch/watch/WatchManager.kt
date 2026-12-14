@@ -6,6 +6,7 @@ import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.WatchConnection
 import io.github.pegacha.retrowatch.data.WatchPreferences
 import io.github.pegacha.retrowatch.protocol.NotificationType
+import io.github.pegacha.retrowatch.protocol.Opcode
 import io.github.pegacha.retrowatch.protocol.ReplyParser
 import io.github.pegacha.retrowatch.protocol.WatchCommands
 import io.github.pegacha.retrowatch.protocol.WatchReply
@@ -34,7 +35,21 @@ data class WatchStatus(
     val charging: Boolean = false,
     val activity: WatchReply.ActivitySummary? = null,
     val lastTimeSync: LocalDateTime? = null,
-)
+    /** True while a firmware image is going to the watch; everything else waits. */
+    val updating: Boolean = false,
+) {
+    /**
+     * Our dumper firmware reports a version below [DUMPER_VERSION_LIMIT]; the stock firmware's
+     * is in the thousands (2806 on the KW18 we have).
+     */
+    val runningDumper: Boolean
+        get() = connection == ConnectionState.READY &&
+            deviceInfo != null && deviceInfo.firmwareVersion < DUMPER_VERSION_LIMIT
+
+    companion object {
+        const val DUMPER_VERSION_LIMIT = 100
+    }
+}
 
 /**
  * App-wide owner of the watch connection. The UI, the background service and the
@@ -50,25 +65,39 @@ class WatchManager(
     private val _status = MutableStateFlow(WatchStatus(savedAddress = preferences.savedWatchAddress))
     val status: StateFlow<WatchStatus> = _status.asStateFlow()
 
-    private val _replies = MutableSharedFlow<WatchReply>(extraBufferCapacity = 64)
+    private val _replies = MutableSharedFlow<WatchReply>(extraBufferCapacity = 256)
 
     /** Every decoded packet from the watch, for the classes that react to them (history, phone events). */
     val replies: SharedFlow<WatchReply> = _replies.asSharedFlow()
 
     val isConnected: Boolean get() = connection.state.value == ConnectionState.READY
 
+    /** The watch's last reply to `0C`, as it sent it: the dumper copies it. */
+    @Volatile
+    var deviceInfoPacket: ByteArray? = null
+        private set
+
     init {
         scope.launch {
             connection.state.collect { state ->
+                if (state != ConnectionState.READY) deviceInfoPacket = null
                 _status.update {
-                    // The battery level is read afresh on every connection; an old one would look current.
-                    if (state == ConnectionState.READY) it.copy(connection = state) else it.copy(connection = state, batteryPercent = null)
+                    // The battery level and device info are read afresh on every connection: an old
+                    // one would look current, and the firmware may have changed in between.
+                    if (state == ConnectionState.READY) {
+                        it.copy(connection = state)
+                    } else {
+                        it.copy(connection = state, batteryPercent = null, deviceInfo = null)
+                    }
                 }
                 if (state == ConnectionState.READY) onWatchReady()
             }
         }
         scope.launch {
-            connection.incomingPackets.collect { packet -> handleReply(ReplyParser.parse(packet)) }
+            connection.incomingPackets.collect { packet ->
+                if (packet.isNotEmpty() && packet[0].toInt() == Opcode.DEVICE_INFO.code) deviceInfoPacket = packet
+                handleReply(ReplyParser.parse(packet))
+            }
         }
     }
 
@@ -128,15 +157,42 @@ class WatchManager(
 
     /** Sends packets and waits until they are written. Returns false if not connected. */
     suspend fun sendAndWait(packets: List<ByteArray>): Boolean =
-        isConnected && connection.write(packets)
+        isConnected && !_status.value.updating && connection.write(packets)
+
+    /**
+     * Sends one command to our dumper firmware. Refused unless the watch is running it: the stock
+     * firmware has never been tried with these opcodes.
+     */
+    suspend fun sendDumperCommand(packet: ByteArray): Boolean =
+        _status.value.runningDumper && !_status.value.updating && connection.write(listOf(packet))
+
+    /**
+     * Sends a whole firmware update (see TelinkOta). Everything else the app would send waits
+     * until it's over. The watch restarts at the end, pass or fail, so the next connection reads
+     * its services afresh.
+     */
+    suspend fun sendFirmwareUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): Boolean {
+        if (!isConnected) return false
+        _status.update { it.copy(updating = true) }
+        try {
+            connection.requestFastConnection()
+            connection.refreshServicesOnNextConnection()
+            return connection.writeUpdate(packets, onProgress)
+        } finally {
+            _status.update { it.copy(updating = false) }
+        }
+    }
 
     private fun send(packets: List<ByteArray>) {
-        if (connection.state.value != ConnectionState.READY) {
-            Log.d(TAG, "Not connected; dropping ${packets.size} packet(s)")
+        if (connection.state.value != ConnectionState.READY || _status.value.updating) {
+            Log.d(TAG, "Not connected or updating; dropping ${packets.size} packet(s)")
             return
         }
         scope.launch { connection.write(packets) }
     }
+
+    /** For long reads from the dumper. */
+    fun requestFastConnection() = connection.requestFastConnection()
 
     /** Runs after every (re)connection: set the clock, then read what the watch reports. */
     private suspend fun onWatchReady() {

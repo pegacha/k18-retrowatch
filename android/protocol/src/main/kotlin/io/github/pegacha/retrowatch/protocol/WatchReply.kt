@@ -109,7 +109,7 @@ object ReplyParser {
             Opcode.LIVE_READINGS -> parseLiveReading(packet)
             Opcode.DAY_HISTORY -> parseHistoryRecord(packet)
             Opcode.REJECT_CALL -> WatchReply.RejectCall
-            else -> if (opcodeByte and Opcode.FAILURE_FLAG != 0) {
+            else -> DumperReply.parse(packet) ?: if (opcodeByte and Opcode.FAILURE_FLAG != 0) {
                 WatchReply.Failure(opcodeByte and Opcode.FAILURE_FLAG.inv())
             } else {
                 WatchReply.Unknown(packet.toHex())

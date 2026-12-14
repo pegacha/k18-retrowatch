@@ -159,6 +159,18 @@ firmware rebuilt from the dump, or our own firmware. Once the restore has
 succeeded, the service ignores writes, because an update would overwrite the
 stock firmware just restored.
 
+The SDK gives a whole update 30 s from its start packet. The dumper raises
+that to 200 s, so a stock-sized image has time to arrive.
+
+### The app side
+
+RetroWatch has a **Settings → Watch firmware** screen for all of this. It
+sends a packed image once every check passes, and fills in the identity
+block on the way. While the dumper runs, it reads the flash with a CRC check
+on every 4 KB and runs the probes. It only sends dumper commands while the
+watch reports version < 100, because the stock firmware has never been tried
+with them.
+
 ### Identity
 
 `pack.py` can fill in the identity block: the watch's own address and its

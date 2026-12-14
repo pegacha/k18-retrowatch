@@ -60,7 +60,7 @@ import java.util.Locale
  * "Save"; the bar offering it only shows while there is something to save.
  */
 @Composable
-fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: () -> Unit) {
+fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: () -> Unit, onOpenFirmware: () -> Unit) {
     val saved by viewModel.watchSettings.collectAsStateWithLifecycle()
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
@@ -83,6 +83,7 @@ fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: 
             ProfileSection(draft) { draft = it }
             AppearanceSection(onOpenAppearance)
             UpdatesSection(updates, permissions.installUpdates, viewModel::checkForUpdates)
+            FirmwareSection(onOpenFirmware)
             AboutSection()
         }
     }
@@ -309,6 +310,14 @@ private fun AppearanceSection(onOpen: () -> Unit) {
     Section(title = "Appearance", icon = R.drawable.ic_display) {
         Text("Theme, colours and the moving background of this app.")
         OutlinedButton(onClick = onOpen) { Text("Customise") }
+    }
+}
+
+@Composable
+private fun FirmwareSection(onOpen: () -> Unit) {
+    Section(title = "Watch firmware", icon = R.drawable.ic_update) {
+        Text("Back up the watch's own firmware with our dumper, and probe the board while it runs. Experimental.")
+        OutlinedButton(onClick = onOpen) { Text("Open") }
     }
 }
 
