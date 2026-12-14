@@ -5,8 +5,10 @@ M5StickS3 as the programmer. It only reads: the firmware has no flash erase
 or write command, and it writes only the few chip registers it needs to halt
 the CPU and run the flash's SPI bus.
 
-**Status: builds cleanly, untested on hardware.** The protocol follows tools that
-work on this chip (see Credits), but this firmware hasn't read a watch yet.
+**Status: not working yet.** On the first try (2026-12-14) the KW18's SWS line
+sat at 0 V and the chip never answered, though the wiring checked out. The
+stock firmware probably takes the pin over; wiring the reset line (below) is
+the next thing to try. Details are on the wiki's Firmware Backup page.
 
 ## Wiring
 
