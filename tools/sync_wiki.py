@@ -14,9 +14,13 @@ Conversions applied to each note:
     - "KW18 Overview" becomes the wiki's Home page
     - Obsidian links [[Page|text]] become GitHub wiki links [[text|Page]]
     - file names use hyphens instead of spaces, as GitHub wiki expects
+
+Pictures in the notes' attachments folder are copied to the wiki's attachments folder, so
+notes link them with standard Markdown: ![text](attachments/name.svg).
 """
 import argparse
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -26,6 +30,7 @@ DEFAULT_WIKI_CHECKOUT = PROJECT_ROOT.parent / "kw18-retrowatch.wiki"
 WIKI_REMOTE = "https://github.com/pegacha/kw18-retrowatch.wiki.git"
 
 HOME_NOTE = "KW18 Overview"
+ATTACHMENTS = "attachments"
 GENERATED_FILES = {"_Sidebar.md", "_Footer.md"}
 
 FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
@@ -95,6 +100,15 @@ def write_pages(vault_folder: Path, checkout: Path) -> None:
     (checkout / "_Footer.md").write_text(FOOTER, encoding="utf-8", newline="\n")
 
 
+def copy_attachments(vault_folder: Path, checkout: Path) -> None:
+    source = vault_folder / ATTACHMENTS
+    target = checkout / ATTACHMENTS
+    if target.exists():
+        shutil.rmtree(target)
+    if source.is_dir():
+        shutil.copytree(source, target)
+
+
 def commit_and_push(checkout: Path, push: bool) -> None:
     run_git(checkout, "add", "-A")
     if not run_git(checkout, "status", "--porcelain").strip():
@@ -124,6 +138,7 @@ def main() -> None:
 
     ensure_checkout(args.wiki)
     write_pages(args.vault, args.wiki)
+    copy_attachments(args.vault, args.wiki)
     commit_and_push(args.wiki, push=not args.no_push)
 
 
