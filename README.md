@@ -13,6 +13,7 @@ Custom firmware and an Android companion app for the KW18 retro smartwatch
 |---|---|
 | `tools/kw18tool/` | PC test console that talks to the watch over Bluetooth |
 | `tools/swsdump/` | reads the watch's flash over its SWS pin, with an M5StickS3 as the programmer |
+| `firmware/dumper/` | a small firmware sent through the watch's own update path: restores the stock firmware first, then offers the flash and board probes over Bluetooth. Tested off the watch only |
 | `tools/sync_wiki.py` | publishes the Obsidian notes to the GitHub wiki |
 | `firmware/` | custom firmware (not started yet) |
 | `android/` | RetroWatch Android app (Kotlin, Jetpack Compose). `protocol/` is a plain Kotlin module with the watch protocol and its tests |
