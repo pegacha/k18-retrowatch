@@ -32,6 +32,21 @@ Two wires, from the StickS3's Hat header (the 16-pin header on top):
   StickS3 reset the watch. Without it, the StickS3 keeps trying until it
   catches the watch awake. Pressing the watch's button helps.
 
+## Everything in one go
+
+On a Windows PC with Python 3, wire the StickS3 to the watch, plug it in, and
+run this in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/pegacha/kw18-retrowatch/main/tools/swsdump/dump.ps1 | iex
+```
+
+It downloads the StickS3 image and `swsdump.py` into `%USERPROFILE%\kw18-dump`,
+installs pyserial and esptool, flashes the StickS3, dumps the watch twice and
+checks that both dumps match. If flashing fails, hold the StickS3's side
+button for 2 s (green LED blinks) and run it again. The sections below do the
+same steps by hand.
+
 ## Flashing the StickS3
 
 The ready-built image is `swsdump_sticks3.merged.bin`. Flashing it from a
