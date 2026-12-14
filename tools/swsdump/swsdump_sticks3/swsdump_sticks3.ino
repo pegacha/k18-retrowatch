@@ -36,15 +36,25 @@
 //   run                let the watch's CPU run again
 //   reset              restart the watch
 //   version            print the firmware version
+//
+// The screen shows what it's doing. At start-up it also prints a line
+// starting "# swsdump-sticks3" with the reason for the last restart, so the PC
+// can tell when it crashed.
 
 #include <Arduino.h>
 #include "driver/gpio.h"
 #include "esp_cpu.h"
+#include "esp_system.h"
 #include "soc/gpio_reg.h"
+
+// Tell M5Unified which board this is (26 = StickS3), so it doesn't probe pins
+// to find out: G1 is wired to the watch. Needs M5Unified 0.3.1 or newer.
+#define BOARD_ID 26
+#include <M5Unified.h>
 
 namespace {
 
-constexpr char kVersion[] = "swsdump-sticks3 1";
+constexpr char kVersion[] = "swsdump-sticks3 2";
 
 constexpr gpio_num_t kSwsPin = GPIO_NUM_1;  // Hat header
 constexpr gpio_num_t kResetPin = GPIO_NUM_10;  // Grove, white wire
@@ -73,6 +83,8 @@ constexpr uint8_t kReadFlag = 0x80;
 
 constexpr size_t kMaxReadLength = 256;
 constexpr uint32_t kConnectTimeoutMs = 30000;
+constexpr uint32_t kProgressIntervalMs = 2000;
+constexpr uint32_t kFlashSize = 0x80000;  // TLSR8232F512, for the progress bar
 
 // Pulse timing, in CPU cycles. Set up in setup() from the CPU clock.
 uint32_t cyclesPerMicrosecond = 240;
@@ -80,6 +92,43 @@ uint32_t shortPulse = 96;       // 400 ns, as telinkdebugger uses
 uint32_t replyTimeout = 7200;   // 30 us: longest wait for a reply edge
 
 portMUX_TYPE wireLock = portMUX_INITIALIZER_UNLOCKED;
+
+// ---------------------------------------------------------------------------
+// Screen.
+
+enum class Tone { kNormal, kGood, kBad };
+
+void showStatus(const char* title, const String& detail, Tone tone = Tone::kNormal) {
+  uint16_t titleColor = TFT_WHITE;
+  if (tone == Tone::kGood) {
+    titleColor = TFT_GREEN;
+  } else if (tone == Tone::kBad) {
+    titleColor = TFT_RED;
+  }
+  M5.Display.fillScreen(TFT_BLACK);
+  M5.Display.setTextSize(3);
+  M5.Display.setTextColor(titleColor, TFT_BLACK);
+  M5.Display.setCursor(0, 6);
+  M5.Display.println(title);
+  M5.Display.setTextSize(2);
+  M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  M5.Display.setCursor(0, 44);
+  M5.Display.print(detail);
+}
+
+const char* restartReason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT: return "interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "task watchdog";
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_USB: return "USB";
+    default: return "other";
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Pin control. Register writes keep the timing tight; these run with
@@ -317,18 +366,37 @@ void pulseReset() {
   gpio_set_level(kResetPin, 1);
 }
 
+const char* lineLevel() {
+  return lineIsHigh() ? "high" : "low";
+}
+
+void reportConnectProgress(uint32_t seconds, uint32_t attempts) {
+  Serial.printf("# %lu s, %lu tries, SWS line %s\n", seconds, attempts, lineLevel());
+  showStatus("Connecting", String(seconds) + " s, " + attempts + " tries\nSWS line " + lineLevel() +
+                               "\n\nPress the watch's\nbutton");
+}
+
 // Keeps halting the CPU until the chip ID reads back. Works right after a
 // reset, and also without the reset wire: SWS is off while the chip sleeps,
 // but the watch wakes often (button presses, Bluetooth), and one halt that
 // lands while it's awake keeps it awake.
 bool haltUntilIdReads(uint16_t* id, uint32_t timeoutMs) {
   uint32_t start = millis();
+  uint32_t lastReport = start;
+  uint32_t attempts = 0;
   while (millis() - start < timeoutMs) {
     haltCpu();
+    ++attempts;
     if (readChipId(id) && *id == kExpectedChipId) {
       return true;
     }
-    yield();
+    if (millis() - lastReport >= kProgressIntervalMs) {
+      lastReport = millis();
+      reportConnectProgress((lastReport - start) / 1000, attempts);
+    }
+    if (attempts % 100 == 0) {
+      delay(1);  // let the system's own tasks run
+    }
   }
   return false;
 }
@@ -338,6 +406,8 @@ bool findWorkingSpeed(uint16_t* id) {
   if (readChipId(id) && *id == kExpectedChipId) {
     return true;
   }
+  Serial.println("# trying other reply speeds");
+  showStatus("Connecting", "Trying other\nreply speeds");
   for (uint8_t speed = 2; speed <= 0x7E; ++speed) {
     writeRegister(kRegSwsSpeed, speed);
     if (readChipId(id) && *id == kExpectedChipId) {
@@ -349,14 +419,18 @@ bool findWorkingSpeed(uint16_t* id) {
 }
 
 void connectToChip() {
+  Serial.printf("# SWS line is %s before connecting\n", lineLevel());
+  showStatus("Connecting", String("SWS line ") + lineLevel());
   pulseReset();
   uint16_t id = 0;
   if (!haltUntilIdReads(&id, kConnectTimeoutMs) && !findWorkingSpeed(&id)) {
     Serial.printf("ERR no reply from the chip (last ID read: %04X)\n", id);
+    showStatus("No reply", "Check GND and the\nSWS wire (chip\npin 1)", Tone::kBad);
     return;
   }
   stopWatchdog();
   Serial.printf("OK connected, chip ID %04X\n", id);
+  showStatus("Connected", String("Chip ID ") + String(id, HEX), Tone::kGood);
 }
 
 // ---------------------------------------------------------------------------
@@ -384,6 +458,14 @@ void readFlashCommand(const char* arguments) {
   Serial.printf("OK %06lX ", address);
   printHex(data, length);
   Serial.println();
+
+  uint32_t end = address + length;
+  if (end % 0x4000 == 0) {
+    char detail[48];
+    snprintf(detail, sizeof(detail), "%06lX\n%lu%% of 512 KB", static_cast<unsigned long>(end),
+             static_cast<unsigned long>(end * 100 / kFlashSize));
+    showStatus("Dumping", detail);
+  }
 }
 
 void readIdCommand() {
@@ -456,6 +538,7 @@ void handleLine(const String& line) {
     writeRegister(kRegSoftReset, 0x20);
     pulseReset();
     Serial.println("OK");
+    showStatus("Done", "Watch restarted", Tone::kGood);
   } else {
     Serial.println("ERR unknown command");
   }
@@ -464,7 +547,17 @@ void handleLine(const String& line) {
 }  // namespace
 
 void setup() {
-  Serial.begin(115200);
+  auto config = M5.config();
+  config.serial_baudrate = 115200;
+  config.output_power = false;          // keep the 5 V on the Grove and Hat pins off
+  config.external_display_value = 0;    // don't probe the Grove pins for displays
+  config.internal_imu = false;
+  config.internal_rtc = false;
+  config.internal_mic = false;
+  config.internal_spk = false;
+  M5.begin(config);
+  M5.Display.setRotation(1);
+  M5.Display.setBrightness(128);
 
   cyclesPerMicrosecond = getCpuFrequencyMhz();
   shortPulse = cyclesPerMicrosecond * 400 / 1000;
@@ -492,6 +585,9 @@ void setup() {
   reset.mode = GPIO_MODE_INPUT_OUTPUT_OD;
   reset.pull_up_en = GPIO_PULLUP_ENABLE;
   gpio_config(&reset);
+
+  Serial.printf("# %s ready, last restart: %s\n", kVersion, restartReason());
+  showStatus("Ready", String("Waiting for the PC\nSWS on G1\n\nLast restart:\n") + restartReason());
 }
 
 void loop() {

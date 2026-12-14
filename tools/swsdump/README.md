@@ -61,7 +61,8 @@ browser needs nothing installed:
 5. Press the side button once to restart it.
 
 To build it yourself, use the Arduino IDE (M5Stack board package, board
-**M5StickS3**) or arduino-cli with Espressif's core. It needs no libraries:
+**M5StickS3**) or arduino-cli with Espressif's core. It needs the M5Unified
+library, version 0.3.1 or newer (for the screen):
 
 ```powershell
 arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc" swsdump_sticks3
@@ -77,6 +78,10 @@ pip install pyserial
 python swsdump.py COM5 kw18-flash-1.bin
 python swsdump.py COM5 kw18-flash-2.bin
 ```
+
+The StickS3's screen shows what it's doing: Ready, Connecting (with the
+number of tries and whether the SWS line reads high or low), Connected,
+Dumping, Done, or No reply in red.
 
 It connects, prints the chip ID (5316) and the flash's JEDEC ID, then reads
 the flash in 256-byte chunks. A clean chunk is read twice. If any read
@@ -109,8 +114,12 @@ Any serial terminal works. Send one command per line:
 
 ## If it doesn't connect
 
-- `ERR no reply from the chip`: check ground and the SWS wire first. Then try
-  a longer pulse (`unit 800`, then `connect`).
+- `ERR no reply from the chip`: check ground and the SWS wire first. While
+  connecting, the screen and the PC show whether the SWS line is high or low.
+  It should be high: low all the time means the wire is on the wrong pin or
+  shorted to ground. Then try a longer pulse (`unit 800`, then `connect`).
+- "the StickS3 restarted": the screen and the error give the reason (a crash
+  or a watchdog). Send it to whoever maintains this tool.
 - It connects, but chunks keep disagreeing: try `speed 16` (slower replies)
   or a different `unit`.
 

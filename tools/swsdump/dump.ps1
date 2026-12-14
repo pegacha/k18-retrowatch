@@ -100,7 +100,7 @@ try {
     Write-Host "`n== Flashing the StickS3"
     Install-StickFirmware $python
     Write-Host ""
-    Write-Host "Flashed. Press the StickS3's side button once to restart it (its screen stays dark: that's normal)." -ForegroundColor Yellow
+    Write-Host "Flashed. Press the StickS3's side button once to restart it: its screen should say Ready." -ForegroundColor Yellow
     Read-Host "Then press Enter"
     Start-Sleep -Seconds 2
     $port = Wait-StickPort

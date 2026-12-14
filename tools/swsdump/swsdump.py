@@ -17,10 +17,10 @@ import time
 FLASH_SIZE = 0x80000  # TLSR8232F512: 512 KB
 CHUNK_SIZE = 256
 MAX_READS_PER_CHUNK = 10
-FIRMWARE_VERSION = "swsdump-sticks3 1"
+FIRMWARE_VERSION = "swsdump-sticks3 2"
 
 COMMAND_TIMEOUT_S = 5
-CONNECT_TIMEOUT_S = 90
+CONNECT_TIMEOUT_S = 15  # longest silence while connecting; it reports every 2 s
 
 
 class ProgrammerError(Exception):
@@ -42,6 +42,9 @@ class Programmer:
             if not raw:
                 raise ProgrammerError(f"no answer to '{text}'")
             line = raw.decode("ascii", errors="replace").strip()
+            if line.startswith("# swsdump-sticks3") and "ready" in line:
+                reason = line.split("last restart:")[-1].strip()
+                raise ProgrammerError(f"the StickS3 restarted during '{text}' (last restart: {reason})")
             if line.startswith("#"):
                 print(f"  {line[1:].strip()}")
             elif line == "OK" or line.startswith("OK "):
