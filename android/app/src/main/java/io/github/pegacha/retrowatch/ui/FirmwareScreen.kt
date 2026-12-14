@@ -65,7 +65,7 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
         },
     ) { padding ->
         TabContent(Modifier.padding(padding)) {
-            WatchFirmwareSection(status, state)
+            WatchFirmwareSection(status, state, onCancelUpdate = viewModel::cancelWatchUpdate)
             state.transfer?.let { TransferSection(it) }
             state.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
@@ -102,7 +102,7 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
 }
 
 @Composable
-private fun WatchFirmwareSection(status: WatchStatus, state: FirmwareUiState) {
+private fun WatchFirmwareSection(status: WatchStatus, state: FirmwareUiState, onCancelUpdate: () -> Unit) {
     Section(title = "On the watch", icon = R.drawable.ic_update) {
         val running = when {
             status.connection != ConnectionState.READY -> "not connected"
@@ -113,6 +113,16 @@ private fun WatchFirmwareSection(status: WatchStatus, state: FirmwareUiState) {
         InfoRow("Running", running)
         if (status.runningDumper) {
             InfoRow("Restore", state.dumperStatus?.state?.label ?: "asking…")
+        }
+        if (!status.runningDumper) {
+            Text(
+                "If the watch is stuck on its update screen after a transfer stopped, this ends the update; " +
+                    "it restarts with the firmware it had.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = onCancelUpdate, enabled = status.connection == ConnectionState.READY && !status.updating) {
+                Text("End a stuck update")
+            }
         }
         Text(
             "Details and safety notes: firmware/dumper/README.md in the project.",

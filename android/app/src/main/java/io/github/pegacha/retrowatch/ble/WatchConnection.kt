@@ -214,7 +214,12 @@ class WatchConnection(
                         ?: return@runOperation false
                     writeCharacteristic(gatt, characteristic, packet)
                 }
-                if (written != null) break
+                if (written != null) {
+                    // The vendor app waits 3 s after the start packet before sending data; the
+                    // watch sets itself up for the update in that time.
+                    if (index == 0 && packets.size > 1) delay(START_PAUSE_MS)
+                    break
+                }
                 val reason = lastFailure ?: "unknown"
                 Log.w(TAG, "Update packet ${index + 1} of ${packets.size}: $reason (try ${attempt + 1})")
                 // Only a refusal to start is worth retrying; anything else means the link is gone.
@@ -403,6 +408,8 @@ class WatchConnection(
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     linkUp = false
                     congested = false
+                    // 8 means the watch went silent; 19 means it ended the connection itself.
+                    lastFailure = "the link dropped (Android status $status)"
                     finishOperation(null)
                     // A dropped connection object is closed, never reused: reusing it piles up
                     // connection requests that all fail together.
@@ -515,6 +522,7 @@ class WatchConnection(
         const val TAG = "WatchConnection"
         const val OPERATION_TIMEOUT_MS = 5_000L
         const val REFUSED = "Android refused to start the write"
+        const val START_PAUSE_MS = 3_000L
         const val WRITE_ATTEMPTS = 20
         const val RETRY_DELAY_MS = 15L
         /** A few connection intervals at the 7.5-15 ms the transfer asks for. */

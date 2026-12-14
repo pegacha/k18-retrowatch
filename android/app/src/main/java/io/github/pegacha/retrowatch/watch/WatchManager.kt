@@ -8,6 +8,7 @@ import io.github.pegacha.retrowatch.data.WatchPreferences
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.protocol.Opcode
 import io.github.pegacha.retrowatch.protocol.ReplyParser
+import io.github.pegacha.retrowatch.protocol.TelinkOta
 import io.github.pegacha.retrowatch.protocol.WatchCommands
 import io.github.pegacha.retrowatch.protocol.WatchReply
 import io.github.pegacha.retrowatch.protocol.WeatherReport
@@ -185,6 +186,20 @@ class WatchManager(
         } finally {
             _status.update { it.copy(updating = false) }
         }
+    }
+
+    /**
+     * Ends an update the watch started but never finished, so it restarts. The stock firmware
+     * keeps showing its update screen after a transfer stops; this gets it out. The end packet
+     * restarts the watch whatever it says, and the new firmware is only switched on when every
+     * packet of the image arrived, so the watch comes back with the firmware it had.
+     * Returns null when the packet went out, or why it didn't.
+     */
+    suspend fun cancelWatchUpdate(): String? {
+        if (!isConnected) return "not connected"
+        if (_status.value.updating) return "a transfer is still running"
+        connection.refreshServicesOnNextConnection()
+        return connection.writeUpdate(listOf(TelinkOta.endPacket(0)), firstCheck = Int.MAX_VALUE, checkEvery = 1) {}
     }
 
     private fun send(packets: List<ByteArray>) {

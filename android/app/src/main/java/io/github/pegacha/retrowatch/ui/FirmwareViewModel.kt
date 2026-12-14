@@ -275,6 +275,20 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** Restarts the dumper; once the stock firmware is restored, the watch comes back as itself. */
+    /** Gets the watch out of an update that stopped part-way; see [WatchManager.cancelWatchUpdate]. */
+    fun cancelWatchUpdate() {
+        viewModelScope.launch {
+            val stopped = watchManager.cancelWatchUpdate()
+            val message = if (stopped == null) {
+                "Sent the end of the update. The watch should restart within a few seconds with the firmware it had."
+            } else {
+                "Couldn't end the update: $stopped."
+            }
+            Log.i(TAG, "Cancel update: ${stopped ?: "sent"}")
+            _state.update { it.copy(transfer = Transfer(0, 0, finished = true, message = message)) }
+        }
+    }
+
     fun restartWatch() = runCommand("Restart") {
         answerOf(dumper.reboot())
     }
