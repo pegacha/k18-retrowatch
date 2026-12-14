@@ -3,7 +3,7 @@
 <p align="center"><img src="docs/kw18.png" alt="The KW18: a square, Casio-style smartwatch in silver metal on a steel link bracelet" width="220"></p>
 
 Custom firmware and an Android companion app for the KW18 retro smartwatch
-(Telink TLSR82xx). The original vendor app (AdorHealth) and its server are dead.
+(Telink TLSR8232). The original vendor app (AdorHealth) and its server are dead.
 
 **Documentation is in the [wiki](https://github.com/pegacha/kw18-retrowatch/wiki)**: the watch's hardware, its full BLE protocol, how the RetroWatch app works, the firmware plan and a dated log of findings.
 
