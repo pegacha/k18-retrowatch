@@ -19,12 +19,14 @@ class DumperTest {
     }
 
     @Test
-    fun anUpdateStartsWithTheStartPacketAndEndsNamingTheLastIndex() {
+    fun anUpdateIsSentAsTheVendorAppSendsIt() {
         val packets = TelinkOta.allPackets(ByteArray(0x1234))
 
         assertEquals("01 FF", packets.first().toHex())
-        assertEquals((0x1234 + 15) / 16 + 2, packets.size)
-        assertEquals("02 FF 23 01 DC FE", packets.last().toHex())
+        assertEquals((0x1234 + 15) / 16 + 3, packets.size)
+        assertTrue(packets.drop(1).dropLast(2).all { it.size == 20 })
+        assertEquals("02 FF 23 01 DC FE", packets[packets.size - 2].toHex())
+        assertEquals("02 FF", packets.last().toHex())
     }
 
     @Test

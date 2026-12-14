@@ -9,14 +9,16 @@ package io.github.pegacha.retrowatch.protocol
  * 2. [dataPackets]: `index(2) data(16) crc16(2)`, indexes counting up from 0 with no gaps.
  * 3. [endPacket]: the watch checks the size and CRC-32, sets the boot flag if they are right,
  *    and restarts straight away either way.
+ * 4. [FINISH]: the vendor app sends it once the end packet is written. The watch has restarted
+ *    by then, so it never arrives; it's sent anyway, to match the vendor app exactly.
  *
- * The watch gives the whole transfer a fixed time from [START] (30 s in the SDK unless the
- * firmware sets its own). Running out is safe: it erases what it received and restarts with
- * the firmware it had.
+ * The SDK gives the transfer a time limit from [START]. When it runs out, the KW18's stock
+ * firmware stays on its update screen instead of restarting; an end packet gets it out.
  */
 object TelinkOta {
     const val DATA_SIZE = 16
     val START: ByteArray = byteArrayOf(0x01, 0xFF.toByte())
+    val FINISH: ByteArray = byteArrayOf(0x02, 0xFF.toByte())
 
     /** The image in 16-byte packets; the last one padded with 0xFF, as the vendor app does. */
     fun dataPackets(image: ByteArray): List<ByteArray> {
@@ -45,10 +47,10 @@ object TelinkOta {
         )
     }
 
-    /** Every packet of one update, start to end. */
+    /** Every packet of one update, start to finish, as the vendor app sends them. */
     fun allPackets(image: ByteArray): List<ByteArray> {
         val data = dataPackets(image)
-        return listOf(START) + data + listOf(endPacket(data.lastIndex))
+        return listOf(START) + data + listOf(endPacket(data.lastIndex), FINISH)
     }
 
     /** CRC-16 with the reflected polynomial 0xA001, starting from 0xFFFF. */

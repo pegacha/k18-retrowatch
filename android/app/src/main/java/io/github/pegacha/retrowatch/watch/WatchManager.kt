@@ -142,6 +142,7 @@ class WatchManager(
     fun refreshActivity() = send(listOf(WatchCommands.requestCurrentActivity()))
 
     fun refreshBattery() {
+        if (_status.value.updating) return // nothing else goes to the watch during an update
         scope.launch {
             val level = connection.readBatteryLevel()
             if (level != null) _status.update { it.copy(batteryPercent = level) }
@@ -176,13 +177,15 @@ class WatchManager(
         if (!isConnected) return "not connected"
         _status.update { it.copy(updating = true) }
         try {
-            // The watch drops an update that isn't finished about 30 s after its start packet
-            // (safely: it keeps its firmware), so the transfer can't be slow.
-            connection.requestFastConnection()
             connection.refreshServicesOnNextConnection()
-            // Checks after the start packet and the first two data packets (the header, which the
-            // watch checks first), then every 4 KB.
-            return connection.writeUpdate(packets, firstCheck = 3, checkEvery = 256, onProgress = onProgress)
+            // The vendor app's closing 02 FF follows the end packet, which has already restarted
+            // the watch; it's sent like the vendor app sends it, and its fate doesn't matter.
+            val finish = packets.lastOrNull()?.takeIf { it.contentEquals(TelinkOta.FINISH) }
+            val stopped = connection.writeUpdate(if (finish != null) packets.dropLast(1) else packets, onProgress)
+            if (stopped != null || finish == null) return stopped
+            connection.writeUpdate(listOf(finish)) {}
+            onProgress(packets.size)
+            return null
         } finally {
             _status.update { it.copy(updating = false) }
         }
@@ -199,7 +202,7 @@ class WatchManager(
         if (!isConnected) return "not connected"
         if (_status.value.updating) return "a transfer is still running"
         connection.refreshServicesOnNextConnection()
-        return connection.writeUpdate(listOf(TelinkOta.endPacket(0)), firstCheck = Int.MAX_VALUE, checkEvery = 1) {}
+        return connection.writeUpdate(listOf(TelinkOta.endPacket(0))) {}
     }
 
     private fun send(packets: List<ByteArray>) {

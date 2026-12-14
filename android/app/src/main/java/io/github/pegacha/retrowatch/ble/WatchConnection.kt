@@ -78,17 +78,10 @@ class WatchConnection(
     @Volatile
     private var pendingOperation: CompletableDeferred<ByteArray?>? = null
 
-    /** Android said the link's send buffer was full when it took the last write. */
-    @Volatile
-    private var congested = false
-
     /** Why the last GATT operation failed, for reporting. */
     @Volatile
     private var lastFailure: String? = null
 
-    /** True once the watch has answered the current operation, even with an error. */
-    @Volatile
-    private var watchAnswered = false
 
     /** Set when the watch's firmware is about to change, so its service list must be read afresh. */
     @Volatile
@@ -187,77 +180,43 @@ class WatchConnection(
     }
 
     /**
-     * Writes firmware update packets to the Telink update service, each after Android confirms
-     * the last one. When Android confirms with "congested", the packet was taken but its buffer is
-     * full, so the next one waits a few connection intervals (Android's notice that the congestion
-     * has cleared isn't public). When Android is too busy to take a packet, it's tried again; a
-     * packet the watch already has is ignored by it. [onProgress] gets the number written.
+     * Writes firmware update packets to the Telink update service the way the vendor app does
+     * (BleService and FirmwareUpdateActivity in AdorHealth 2.0.60), since that is the only way
+     * known to work with the watch:
+     * - write without response, one packet at a time, the next one after Android confirms the
+     *   last (the vendor app then waits 1 ms on its handler);
+     * - after the start packet, wait 3 s before the first data packet;
+     * - nothing else on the link meanwhile: no reads, no connection-speed request.
      *
-     * Android counts a packet as written once it's in the phone's own buffer, so on its own a
-     * transfer could run far ahead of the watch. So after packet [firstCheck] and then every
-     * [checkEvery] packets, the watch must answer a read. Requests on a link are handled in
-     * order, so an answer means it has taken every packet before it without restarting.
+     * One difference, invisible to the watch: when Android refuses to take a packet at all, the
+     * vendor app gives up and leaves the watch waiting on its update screen; this tries the same
+     * packet again. A "congested" confirmation means the packet was taken, so it counts as sent.
      *
-     * Returns null when every packet is written, or why it stopped, as when the watch restarts.
+     * [onProgress] gets the number written. Returns null when every packet is written, or why it
+     * stopped, as when the watch restarts.
      */
-    suspend fun writeUpdate(packets: List<ByteArray>, firstCheck: Int, checkEvery: Int, onProgress: (Int) -> Unit): String? {
+    suspend fun writeUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): String? {
         packets.forEachIndexed { index, packet ->
             var attempt = 0
             while (true) {
-                if (congested) {
-                    congested = false
-                    delay(CONGESTION_PAUSE_MS)
-                }
                 val written = runOperation(gatt) { gatt ->
                     val characteristic = gatt.getService(WatchUuids.TELINK_OTA_SERVICE)
                         ?.getCharacteristic(WatchUuids.TELINK_OTA_DATA)
                         ?: return@runOperation false
                     writeCharacteristic(gatt, characteristic, packet)
                 }
-                if (written != null) {
-                    // The vendor app waits 3 s after the start packet before sending data; the
-                    // watch sets itself up for the update in that time.
-                    if (index == 0 && packets.size > 1) delay(START_PAUSE_MS)
-                    break
-                }
+                if (written != null) break
                 val reason = lastFailure ?: "unknown"
                 Log.w(TAG, "Update packet ${index + 1} of ${packets.size}: $reason (try ${attempt + 1})")
-                // Only a refusal to start is worth retrying; anything else means the link is gone.
                 if (reason != REFUSED || ++attempt >= WRITE_ATTEMPTS || !linkUp) {
                     return "packet ${index + 1} of ${packets.size}: $reason"
                 }
                 delay(RETRY_DELAY_MS)
             }
-            val written = index + 1
-            val lastPacket = written == packets.size
-            if (!lastPacket && (written == firstCheck || (written > firstCheck && (written - firstCheck) % checkEvery == 0))) {
-                if (!watchIsAlive()) return "the watch stopped answering after packet $written of ${packets.size}"
-            }
-            onProgress(written)
+            onProgress(index + 1)
+            delay(if (index == 0 && packets.size > 1) START_PAUSE_MS else PACKET_PAUSE_MS)
         }
         return null
-    }
-
-    /**
-     * Reads the update characteristic (the Telink code answers without side effects), or the
-     * battery level if Android won't read that one. Any answer counts, even "not permitted".
-     * True if the watch answered, or if there's nothing it could be asked.
-     */
-    private suspend fun watchIsAlive(): Boolean {
-        val characteristics = listOf(
-            WatchUuids.TELINK_OTA_SERVICE to WatchUuids.TELINK_OTA_DATA,
-            WatchUuids.BATTERY_SERVICE to WatchUuids.BATTERY_LEVEL,
-        )
-        for ((service, uuid) in characteristics) {
-            runOperation(gatt) { gatt ->
-                val characteristic = gatt.getService(service)?.getCharacteristic(uuid) ?: return@runOperation false
-                gatt.readCharacteristic(characteristic)
-            }
-            if (watchAnswered) return true
-            if (lastFailure != REFUSED) return false
-        }
-        Log.w(TAG, "Nothing to read for a check; carrying on without it")
-        return linkUp
     }
 
     /** Asks for the shortest connection interval, for transfers. Android relaxes it again on its own. */
@@ -316,13 +275,11 @@ class WatchConnection(
         }
         if (!started) {
             pendingOperation = null
-            watchAnswered = false
-            lastFailure = REFUSED
+                lastFailure = REFUSED
             return@withLock null
         }
 
         lastFailure = null
-        watchAnswered = false
         val value = withTimeoutOrNull(OPERATION_TIMEOUT_MS) { result.await() }
         if (value == null && lastFailure == null) lastFailure = if (linkUp) "no confirmation from Android" else "the link dropped"
         pendingOperation = null
@@ -407,7 +364,6 @@ class WatchConnection(
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     linkUp = false
-                    congested = false
                     // 8 means the watch went silent; 19 means it ended the connection itself.
                     lastFailure = "the link dropped (Android status $status)"
                     finishOperation(null)
@@ -451,8 +407,6 @@ class WatchConnection(
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
-            // Congested: the packet was taken, but the next one has to wait (onConnectionCongested).
-            if (status == BluetoothGatt.GATT_CONNECTION_CONGESTED) congested = true
             val written = status == BluetoothGatt.GATT_SUCCESS || status == BluetoothGatt.GATT_CONNECTION_CONGESTED
             if (!written) lastFailure = "Android reported status $status"
             finishOperation(if (written) ByteArray(0) else null)
@@ -466,7 +420,6 @@ class WatchConnection(
             value: ByteArray,
             status: Int,
         ) {
-            watchAnswered = true
             finishOperation(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
         }
 
@@ -478,7 +431,6 @@ class WatchConnection(
             characteristic: BluetoothGattCharacteristic,
             status: Int,
         ) {
-            watchAnswered = true
             finishOperation(if (status == BluetoothGatt.GATT_SUCCESS) characteristic.value else null)
         }
 
@@ -522,11 +474,11 @@ class WatchConnection(
         const val TAG = "WatchConnection"
         const val OPERATION_TIMEOUT_MS = 5_000L
         const val REFUSED = "Android refused to start the write"
+        /** The vendor app's waits: after the start packet, and between packets. */
         const val START_PAUSE_MS = 3_000L
+        const val PACKET_PAUSE_MS = 1L
         const val WRITE_ATTEMPTS = 20
         const val RETRY_DELAY_MS = 15L
-        /** A few connection intervals at the 7.5-15 ms the transfer asks for. */
-        const val CONGESTION_PAUSE_MS = 60L
         const val FIRST_RETRY_DELAY_MS = 1_000L
         const val MAX_RETRY_DELAY_MS = 30_000L
     }
