@@ -379,7 +379,8 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
 
     companion object {
         private const val TAG = "FirmwareViewModel"
-        private const val MIN_BATTERY = 60
+        /** The vendor app's own minimum for an update. */
+        private const val MIN_BATTERY = 20
         private const val MAX_PIN_CHANGES = 40
         private const val MAX_IMAGE_FILE = 512 * 1024
         private const val DEFAULT_FLASH_SIZE = 512 * 1024
