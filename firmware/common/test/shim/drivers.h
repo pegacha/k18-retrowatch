@@ -9,6 +9,9 @@ void flash_page_program(unsigned long addr, unsigned long len, unsigned char *bu
 void flash_erase_sector(unsigned long addr);
 u8 host_register(u32 address);
 
+static inline u8 irq_disable(void) { return 1; }
+static inline void irq_restore(u8 previous) { (void)previous; }
+
 #define REG_ADDR8(address)       host_register(address)
 #define CLOCK_SYS_CLOCK_1MS      16000
 #define WATCHDOG_TIMEOUT_COEFF   18

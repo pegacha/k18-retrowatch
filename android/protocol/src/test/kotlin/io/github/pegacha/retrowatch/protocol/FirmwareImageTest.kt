@@ -19,7 +19,21 @@ class FirmwareImageTest {
         assertEquals(148, image.size)
         assertEquals("EA B7 B0 8B", image.bytes().takeLast(4).toByteArray().toHex())
         assertTrue(image.isDumper)
+        assertTrue(image.isOurs)
         assertTrue(image.hasIdentityBlock)
+    }
+
+    @Test
+    fun recognisesRetroWatch() {
+        val raw = raw()
+        "KW18-retro-\u00e5".toByteArray(Charsets.ISO_8859_1).copyInto(raw, 0x40)
+        val image = FirmwareImage.from(packed(raw))
+
+        assertFalse(image.isDumper)
+        assertTrue(image.isRetroWatch)
+        assertTrue(image.isOurs)
+        val filled = image.withIdentity("AA:BB:CC:11:22:33", hex(STOCK_DEVICE_INFO))
+        assertTrue(ModelWatch().receive(TelinkOta.allPackets(filled.bytes())).accepted)
     }
 
     @Test

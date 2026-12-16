@@ -28,8 +28,8 @@ sealed interface DumperAnswer<out T> {
 class FlashReadException(message: String) : Exception(message)
 
 /**
- * Talks to our dumper firmware (firmware/dumper) over the watch's command channel, through
- * [WatchManager.sendDumperCommand], which refuses unless the watch is running the dumper.
+ * Talks to our images (the dumper, RetroWatch) over the watch's command channel, through
+ * [WatchManager.sendDumperCommand], which refuses unless the watch is running one of them.
  */
 class DumperClient(private val watchManager: WatchManager) {
 
@@ -52,6 +52,14 @@ class DumperClient(private val watchManager: WatchManager) {
 
     /** The dumper restarts 0.3 s after answering: into the stock firmware once that's restored. */
     suspend fun reboot() = request<DumperReply.RebootAccepted>(DumperCommands.reboot())
+
+    /** Rewrites a sector or two on the watch: allow it a moment more than a plain reply. */
+    suspend fun keep() = request<DumperReply.KeepResult>(DumperCommands.keep(), timeoutMs = FLASH_STEP_TIMEOUT_MS)
+
+    suspend fun goBack() = request<DumperReply.GoBackResult>(DumperCommands.goBack(), timeoutMs = FLASH_STEP_TIMEOUT_MS)
+
+    suspend fun prepareUpdate() =
+        request<DumperReply.UpdatePreparation>(DumperCommands.prepareUpdate(), timeoutMs = FLASH_STEP_TIMEOUT_MS)
 
     /**
      * Reads [size] bytes of flash from address 0. Each 4 KB piece is streamed, then the dumper's
@@ -147,6 +155,7 @@ class DumperClient(private val watchManager: WatchManager) {
         const val BLOCKS_PER_PIECE = DumperCommands.MAX_READ_BLOCKS
         const val ATTEMPTS = 4
         const val TIMEOUT_MS = 3_000L
+        const val FLASH_STEP_TIMEOUT_MS = 6_000L
         const val PIECE_TIMEOUT_MS = 10_000L
         /** A scan tries 112 addresses at about 100 kHz, longer if a line is stuck. */
         const val I2C_SCAN_TIMEOUT_MS = 8_000L

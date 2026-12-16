@@ -43,7 +43,7 @@ dumper invalid on its own would leave nothing bootable.
 
 | Step | What | If the power fails here |
 |---|---|---|
-| 1 | Find its own bank, two ways: its signature read through SPI, and the boot register `0x63E`. They must agree | Nothing written yet |
+| 1 | Find its own bank, two ways: the boot register `0x63E` says bank 0 or not, and its signature, read through SPI, must be there (exactly one match) | Nothing written yet |
 | 2 | Find the stock image: the bank whose `KNLT` the update zeroed, with a sane size | Nothing written yet |
 | 3 | Copy the stock image's first 4 KB sector into a blank area inside the dumper's own image, read it back, then write a header with its CRC | The dumper boots again and starts the copy over |
 | 4 | Erase the stock first sector, write the copy back **with the flag byte blank**, read all 4 KB back | The dumper boots again, finds the saved copy, carries on |
@@ -55,7 +55,9 @@ watchdog reset, a crash, a flat battery or the 10-minute idle timeout. The
 dumper only runs once more if you send it again.
 
 Every write is read back and retried up to three times. Erases are limited
-to exactly three sectors: the two backup sectors and the stock first sector.
+to exactly three sectors: the backup copy and header sectors and the stock
+first sector. (The backup area has a third sector, which only RetroWatch
+uses: see `firmware/retrowatch/README.md`.)
 The flash is never touched if its write-protect bits are set.
 
 If a check fails, the dumper stops before writing anything it can't undo,
@@ -86,15 +88,17 @@ with our other images.
     case the dumper must stop cleanly and still boot.
   - The test catches deliberately broken variants. Writing the flag with
     the sector is caught, and so is retiring the dumper first.
+  - A second test runs RetroWatch's own update path the same way (keep, go
+    back, updates in both directions); see `firmware/retrowatch/README.md`.
 - **`make check`** checks the built image without running it.
   - It lists every function that refers to a flash write or erase, through
     the relocations kept in the ELF, and fails on anything unexpected.
   - The SDK's pairing storage is linked in, but `bls_smp_enableParing(0)`
     returns before reaching it.
   - The SDK's update code is reachable only through `on_ota_write()`.
-  - It also checks the image layout: the backup area is two whole blank
-    sectors inside the image, and the header, signature and identity block
-    are where expected.
+  - It also checks the image layout: the backup area is three whole blank
+    sectors inside the image, the RAM code covers the first sector, and the
+    header, signature and identity block are where expected.
   - It checks that the flash driver's inner routines, and everything they
     call, run from RAM. While the chip erases or writes, it can't fetch code
     from flash, so a call out of RAM would crash in the middle of an erase.
@@ -138,7 +142,7 @@ Addresses are 3 bytes and numbers little-endian.
 |---|---|---|
 | `01` | time sync (vendor app) | echoed back |
 | `0C` | device info | the identity block's reply, or "KW18, version 1" |
-| `60` | status | `60 state error resumed banks_known own(3) stock(3) stock_size(3) backup_crc(4) update_allowed protocol` |
+| `60` | status | `60 state error resumed banks_known own(3) stock(3) stock_size(3) backup_crc(4) flags protocol` |
 | `61 addr(3) blocks(2)` | read flash, up to 256 × 16 bytes | a stream of `61 addr(3) data(16)` |
 | `62 addr(3) len(3)` | CRC-32 (zlib) of up to 4 KB | `62 addr(3) len(3) crc(4)` |
 | `63` | reboot | `63`, then a reboot 0.3 s later |
@@ -149,7 +153,11 @@ Addresses are 3 bytes and numbers little-endian.
 | `68 start count` | analog register read, up to 17 | `68 start count values…` |
 | `69` | flash and chip IDs | `69 flash_mid(3) chip_id(2) flash_uid(14)` |
 
-States: 2 = restored, 3 = stuck (see `restore.h` for the error codes).
+States: 2 = restored, 3 = stuck, 4 = kept (RetroWatch only); see
+`common/restore.h` for the error codes. Flags: bit 0 = takes updates now,
+bit 1 = can go back (on trial a restart does), bit 2 = answers keep, go back
+and update (RetroWatch). Protocol version 2; version 1 sent 0 or 1 in the
+flags byte, which reads the same.
 
 Pin ids run 0–23: PA0–PA7, PB0–PB7, PC0–PC7. The probes never drive a pin
 high. I²C lines are pulled low or released with the 10 kΩ pull-ups on. PC7

@@ -1,9 +1,11 @@
 package io.github.pegacha.retrowatch.protocol
 
 /**
- * Commands only our dumper firmware answers (firmware/dumper, protocol version 1). They use the
- * watch's own command channel and failure rule (`opcode | 0x80`). Never send them to the stock
- * firmware: it doesn't know these opcodes, and what it does with them is untested.
+ * Commands only our images answer (firmware/common/maintenance.h, protocol version 2): the dumper
+ * and RetroWatch share the maintenance ones; the probes are the dumper's, and [KEEP], [GO_BACK]
+ * and [UPDATE] RetroWatch's. They use the watch's own command channel and failure rule
+ * (`opcode | 0x80`). Never send them to the stock firmware: it doesn't know these opcodes, and
+ * what it does with them is untested.
  */
 object DumperCommands {
     const val STATUS = 0x60
@@ -17,6 +19,9 @@ object DumperCommands {
     const val ANALOG_READ = 0x68
     const val CHIP_IDS = 0x69
     const val PIN_CHANGED = 0x6A
+    const val KEEP = 0x6B
+    const val GO_BACK = 0x6C
+    const val UPDATE = 0x6D
 
     /** Bytes per flash data packet. */
     const val READ_BLOCK = 16
@@ -67,6 +72,18 @@ object DumperCommands {
 
     fun chipIds(): ByteArray = packet(CHIP_IDS)
 
+    /** RetroWatch: boot this image from now on, instead of going back at the next restart. */
+    fun keep(): ByteArray = packet(KEEP)
+
+    /** RetroWatch: make the previous firmware boot again, then restart into it. */
+    fun goBack(): ByteArray = packet(GO_BACK)
+
+    /**
+     * RetroWatch (kept): make room for an update in the other bank. Starts the first time, then
+     * reports progress; send again until [DumperReply.UpdatePreparation.ready].
+     */
+    fun prepareUpdate(): ByteArray = packet(UPDATE)
+
     /** "PA0" … "PC7" for pin ids 0 … 23. */
     fun pinName(pin: Int): String = "P${'A' + pin / 8}${pin % 8}"
 
@@ -91,10 +108,17 @@ sealed interface DumperReply : WatchReply {
         val stockBank: Int,
         val stockSize: Int,
         val backupCrc: Int,
-        /** The dumper is stuck and will take a new image through the Telink update service. */
+        /** The watch takes a new image through the Telink update service right now. */
         val updateAllowed: Boolean,
+        /** A copy of the previous firmware is there to go back to (on trial, a restart does it). */
+        val canGoBack: Boolean,
+        /** The image answers [DumperCommands.KEEP], [DumperCommands.GO_BACK] and [DumperCommands.UPDATE]. */
+        val canKeep: Boolean,
         val protocolVersion: Int,
-    ) : DumperReply
+    ) : DumperReply {
+        val kept: Boolean get() = state == RestoreState.KEPT
+        val onTrial: Boolean get() = state == RestoreState.DONE
+    }
 
     /** 16 bytes of flash. A plain class: it carries an array and arrives thousands of times. */
     class FlashData(val address: Int, val data: ByteArray) : DumperReply
@@ -102,6 +126,22 @@ sealed interface DumperReply : WatchReply {
     data class FlashCrc(val address: Int, val length: Int, val crc: Int) : DumperReply
 
     data object RebootAccepted : DumperReply
+
+    /** The answer to [DumperCommands.keep]. */
+    data class KeepResult(val error: RestoreError) : DumperReply
+
+    /** The answer to [DumperCommands.goBack]; on success the watch restarts 0.3 s later. */
+    data class GoBackResult(val error: RestoreError) : DumperReply
+
+    /** The answer to [DumperCommands.prepareUpdate]. */
+    data class UpdatePreparation(
+        val error: RestoreError,
+        val gate: UpdateGate,
+        val sectorsErased: Int,
+        val sectorCount: Int,
+    ) : DumperReply {
+        val ready: Boolean get() = error == RestoreError.OK && gate == UpdateGate.OPEN
+    }
 
     /** Registers of one port, as the chip has them. */
     data class PortState(
@@ -157,7 +197,7 @@ sealed interface DumperReply : WatchReply {
         fun parse(packet: ByteArray): DumperReply? {
             if (packet.size < 2) return null
             val opcode = packet.byteAt(0)
-            if (opcode and Opcode.FAILURE_FLAG != 0 && (opcode and Opcode.FAILURE_FLAG.inv()) in DumperCommands.STATUS..DumperCommands.PIN_CHANGED) {
+            if (opcode and Opcode.FAILURE_FLAG != 0 && (opcode and Opcode.FAILURE_FLAG.inv()) in DumperCommands.STATUS..DumperCommands.UPDATE) {
                 return Refused(opcode and Opcode.FAILURE_FLAG.inv(), packet.byteAt(1))
             }
             return when (opcode) {
@@ -170,7 +210,9 @@ sealed interface DumperReply : WatchReply {
                     stockBank = packet.int24(8),
                     stockSize = packet.int24(11),
                     backupCrc = packet.int24(14) or (packet.byteAt(17) shl 24),
-                    updateAllowed = packet.byteAt(18) == 1,
+                    updateAllowed = packet.byteAt(18) and STATUS_UPDATES_OPEN != 0,
+                    canGoBack = packet.byteAt(18) and STATUS_CAN_GO_BACK != 0,
+                    canKeep = packet.byteAt(18) and STATUS_CAN_KEEP != 0,
                     protocolVersion = packet.byteAt(19),
                 )
                 DumperCommands.READ_FLASH -> FlashData(packet.int24(1), packet.copyOfRange(4, 20))
@@ -180,6 +222,14 @@ sealed interface DumperReply : WatchReply {
                     crc = packet.int24(7) or (packet.byteAt(10) shl 24),
                 )
                 DumperCommands.REBOOT -> RebootAccepted
+                DumperCommands.KEEP -> KeepResult(RestoreError.fromCode(packet.byteAt(1)))
+                DumperCommands.GO_BACK -> GoBackResult(RestoreError.fromCode(packet.byteAt(1)))
+                DumperCommands.UPDATE -> UpdatePreparation(
+                    error = RestoreError.fromCode(packet.byteAt(1)),
+                    gate = UpdateGate.fromCode(packet.byteAt(2)),
+                    sectorsErased = packet.byteAt(3),
+                    sectorCount = packet.byteAt(4),
+                )
                 DumperCommands.PINS -> Pins(
                     (0 until 3).map { port ->
                         val at = 1 + port * 5
@@ -210,6 +260,11 @@ sealed interface DumperReply : WatchReply {
             }
         }
 
+        // Status byte 18 (maintenance.h).
+        private const val STATUS_UPDATES_OPEN = 0x01
+        private const val STATUS_CAN_GO_BACK = 0x02
+        private const val STATUS_CAN_KEEP = 0x04
+
         private fun ByteArray.byteAt(index: Int): Int = if (index < size) this[index].toInt() and 0xFF else 0
 
         /** Three bytes, little-endian; flash_read_mid() puts the maker in the low byte. */
@@ -220,15 +275,16 @@ sealed interface DumperReply : WatchReply {
 enum class RestoreState(val code: Int, val label: String) {
     UNKNOWN(0, "unknown"),
     RUNNING(1, "running"),
-    DONE(2, "stock firmware restored"),
-    FAILED(3, "stuck");
+    DONE(2, "on trial: a restart goes back"),
+    FAILED(3, "stuck"),
+    KEPT(4, "kept");
 
     companion object {
         fun fromCode(code: Int): RestoreState = entries.firstOrNull { it.code == code } ?: UNKNOWN
     }
 }
 
-/** Why the restore stopped, from firmware/dumper/restore.h. */
+/** Why the restore (or keep, go back, update) stopped, from firmware/common/restore.h. */
 enum class RestoreError(val code: Int, val label: String) {
     OK(0, "none"),
     OWN_BANK_NOT_FOUND(1, "can't tell which bank the dumper runs from"),
@@ -244,10 +300,28 @@ enum class RestoreError(val code: Int, val label: String) {
     STOCK_ERASE_FAILED(11, "the stock sector didn't erase"),
     STOCK_PROGRAM_FAILED(12, "the stock sector didn't read back right"),
     STOCK_FLAG_FAILED(13, "the stock boot flag didn't stick"),
-    OWN_FLAG_FAILED(14, "the dumper's own boot flag didn't clear"),
+    OWN_FLAG_FAILED(14, "the image's own boot flag didn't clear"),
+    NOT_ON_TRIAL(15, "only an image on trial can be kept"),
+    NO_PREVIOUS_COPY(16, "no copy of the previous firmware to go back to"),
+    OWN_SECTOR_FAILED(17, "the image's first sector didn't rewrite"),
+    NOT_KEPT(18, "only a kept image takes its own updates"),
+    RELEASE_FAILED(19, "the other bank couldn't be freed"),
     UNKNOWN(-1, "unknown error");
 
     companion object {
         fun fromCode(code: Int): RestoreError = entries.firstOrNull { it.code == code } ?: UNKNOWN
+    }
+}
+
+/** The update gate's state, from firmware/common/update_gate.h. */
+enum class UpdateGate(val code: Int) {
+    CLOSED(0),
+    OPEN(1),
+    PREPARING(2),
+    FAILED(3),
+    UNKNOWN(-1);
+
+    companion object {
+        fun fromCode(code: Int): UpdateGate = entries.firstOrNull { it.code == code } ?: UNKNOWN
     }
 }

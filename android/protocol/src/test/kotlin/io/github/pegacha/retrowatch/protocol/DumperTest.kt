@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Packets laid out as firmware/dumper/dump_service.c builds them. */
+/** Packets laid out as firmware/common/maintenance.c and firmware/dumper/dump_service.c build them. */
 class DumperTest {
 
     @Test
@@ -44,6 +44,37 @@ class DumperTest {
         assertEquals(0x12345678, status.backupCrc)
         assertEquals(false, status.updateAllowed)
         assertEquals(1, status.protocolVersion)
+    }
+
+    @Test
+    fun keptRetroWatchStatus() {
+        // State 4 (kept), byte 18: can go back and can keep, updates closed; protocol version 2.
+        val status = ReplyParser.parse(bytes("60 04 00 00 01 00 00 02 00 00 00 E4 B9 01 78 56 34 12 06 02")) as DumperReply.Status
+
+        assertTrue(status.kept)
+        assertTrue(status.canGoBack)
+        assertTrue(status.canKeep)
+        assertEquals(false, status.updateAllowed)
+        assertEquals(false, status.onTrial)
+        assertEquals(2, status.protocolVersion)
+    }
+
+    @Test
+    fun retroWatchUpdateReplies() {
+        val keep = ReplyParser.parse(bytes("6B 00" + " 00".repeat(18))) as DumperReply.KeepResult
+        assertEquals(RestoreError.OK, keep.error)
+
+        val back = ReplyParser.parse(bytes("6C 10" + " 00".repeat(18))) as DumperReply.GoBackResult
+        assertEquals(RestoreError.NO_PREVIOUS_COPY, back.error)
+
+        val erasing = ReplyParser.parse(bytes("6D 00 02 0B 1C" + " 00".repeat(15))) as DumperReply.UpdatePreparation
+        assertEquals(DumperReply.UpdatePreparation(RestoreError.OK, UpdateGate.PREPARING, 11, 28), erasing)
+        assertEquals(false, erasing.ready)
+        val ready = ReplyParser.parse(bytes("6D 00 01 1C 1C" + " 00".repeat(15))) as DumperReply.UpdatePreparation
+        assertTrue(ready.ready)
+
+        val refused = ReplyParser.parse(bytes("ED 01" + " 00".repeat(18))) as DumperReply.Refused
+        assertEquals(DumperCommands.UPDATE, refused.opcode)
     }
 
     @Test

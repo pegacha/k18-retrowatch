@@ -16,7 +16,7 @@ class InvalidImageException(message: String) : Exception(message)
  *   refuses the image at its first packet. The watch can run without the check; the app never
  *   sends an image without it.
  *
- * `firmware/dumper/pack.py` makes such an image from a build.
+ * `firmware/common/pack.py` makes such an image from a build.
  */
 class FirmwareImage private constructor(private val bytes: ByteArray) {
 
@@ -24,6 +24,12 @@ class FirmwareImage private constructor(private val bytes: ByteArray) {
 
     /** True if this is our dumper (its signature is in the image). */
     val isDumper: Boolean get() = indexOf(bytes, DUMPER_SIGNATURE) >= 0
+
+    /** True if this is RetroWatch, our own watch firmware (firmware/retrowatch). */
+    val isRetroWatch: Boolean get() = indexOf(bytes, RETROWATCH_SIGNATURE) >= 0
+
+    /** True for any image of ours: each restores the stock firmware first and has an identity block. */
+    val isOurs: Boolean get() = isDumper || isRetroWatch
 
     /** True if the image has a blank or filled identity block for [withIdentity]. */
     val hasIdentityBlock: Boolean get() = indexOf(bytes, IDENTITY_MARKER) >= 0
@@ -61,7 +67,7 @@ class FirmwareImage private constructor(private val bytes: ByteArray) {
 
     companion object {
         /** What the dumper reports as its firmware version; the stock firmware is in the thousands. */
-        const val DUMPER_VERSION = 1
+        const val DUMPER_VERSION = WatchFirmware.DUMPER_VERSION
 
         private const val CHECK_OFFSET = 6
         private const val CHECK_ENABLED = 0x5D
@@ -70,6 +76,7 @@ class FirmwareImage private constructor(private val bytes: ByteArray) {
         private const val SIZE_OFFSET = 0x18
         private val MARKER = "KNLT".toByteArray()
         private val DUMPER_SIGNATURE = "KW18-dumper-".toByteArray()
+        private val RETROWATCH_SIGNATURE = "KW18-retro-".toByteArray()
         private val IDENTITY_MARKER = "KW18IDNT".toByteArray()
 
         /** Returns the image if the watch would accept it, or throws [InvalidImageException] saying why not. */
@@ -82,10 +89,10 @@ class FirmwareImage private constructor(private val bytes: ByteArray) {
                 throw InvalidImageException("The size inside the image ($sizeField) doesn't match the file (${bytes.size}).")
             }
             if (bytes[CHECK_OFFSET].toInt() and 0xFF != CHECK_ENABLED || bytes.size % TelinkOta.DATA_SIZE != 4) {
-                throw InvalidImageException("The image has no CRC check. Pack it with firmware/dumper/pack.py.")
+                throw InvalidImageException("The image has no CRC check. Pack it with firmware/common/pack.py.")
             }
             if (bytes[CHECK_VERSION_OFFSET].toInt() and 0xFF != CHECK_VERSION) {
-                throw InvalidImageException("Byte 7 of the image isn't 0x02, so the watch would refuse it. Pack it again with firmware/dumper/pack.py.")
+                throw InvalidImageException("Byte 7 of the image isn't 0x02, so the watch would refuse it. Pack it again with firmware/common/pack.py.")
             }
             val stored = readLittleEndian(bytes, crcOffset(bytes.size))
             if (stored != telinkCrc32(bytes, crcOffset(bytes.size))) {

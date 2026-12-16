@@ -56,7 +56,7 @@ private fun StatusSection(status: WatchStatus, connected: Boolean, onRefresh: ()
 
     Section(title = "Connection", icon = R.drawable.ic_connection) {
         InfoRow("Status", connectionLabel(status.connection))
-        InfoRow("Firmware", status.deviceInfo?.let { "${it.firmwareVersion} (0x%04X)".format(it.firmwareVersion) } ?: "-")
+        InfoRow("Firmware", status.deviceInfo?.let { "${it.firmware.label} ${it.firmwareVersion}" } ?: "-")
         InfoRow("Address", status.savedAddress ?: "-")
         InfoRow("Clock set to", status.lastTimeSync?.format(timeFormat) ?: "-")
         OutlinedButton(onClick = onRefresh, enabled = connected) { Text("Refresh") }

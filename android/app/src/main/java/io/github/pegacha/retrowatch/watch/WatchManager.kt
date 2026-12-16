@@ -10,6 +10,7 @@ import io.github.pegacha.retrowatch.protocol.Opcode
 import io.github.pegacha.retrowatch.protocol.ReplyParser
 import io.github.pegacha.retrowatch.protocol.TelinkOta
 import io.github.pegacha.retrowatch.protocol.WatchCommands
+import io.github.pegacha.retrowatch.protocol.WatchFirmware
 import io.github.pegacha.retrowatch.protocol.WatchReply
 import io.github.pegacha.retrowatch.protocol.WeatherReport
 import java.time.LocalDateTime
@@ -41,17 +42,14 @@ data class WatchStatus(
     /** True while a firmware image is going to the watch; everything else waits. */
     val updating: Boolean = false,
 ) {
-    /**
-     * Our dumper firmware reports a version below [DUMPER_VERSION_LIMIT]; the stock firmware's
-     * is in the thousands (2806 on the KW18 we have).
-     */
-    val runningDumper: Boolean
-        get() = connection == ConnectionState.READY &&
-            deviceInfo != null && deviceInfo.firmwareVersion < DUMPER_VERSION_LIMIT
+    /** The firmware the connected watch runs, once it has said; null while not connected. */
+    val firmware: WatchFirmware?
+        get() = if (connection == ConnectionState.READY) deviceInfo?.firmware else null
 
-    companion object {
-        const val DUMPER_VERSION_LIMIT = 100
-    }
+    /** The dumper or RetroWatch: both answer the dumper's maintenance commands. */
+    val runningOurFirmware: Boolean get() = firmware?.isOurs == true
+
+    val runningRetroWatch: Boolean get() = firmware == WatchFirmware.RETROWATCH
 }
 
 /**
@@ -168,7 +166,7 @@ class WatchManager(
      * firmware has never been tried with these opcodes.
      */
     suspend fun sendDumperCommand(packet: ByteArray): Boolean =
-        _status.value.runningDumper && !_status.value.updating && connection.write(listOf(packet))
+        _status.value.runningOurFirmware && !_status.value.updating && connection.write(listOf(packet))
 
     /**
      * Sends a whole firmware update (see TelinkOta). Everything else the app would send waits

@@ -1,0 +1,55 @@
+// The KW18's colour screen: a 128 x 160 TFT on the chip's SPI master, used
+// in landscape as 160 x 128. Pins and init tables come from the stock
+// firmware 2806 (see the Hardware note, "Display").
+
+#ifndef LCD_H
+#define LCD_H
+
+#include "tl_common.h"
+
+#define LCD_WIDTH  160
+#define LCD_HEIGHT 128
+
+// One character cell, in dots (scale 1 = pixels).
+#define LCD_CHAR_WIDTH  6
+#define LCD_CHAR_HEIGHT 8
+
+// The stock firmware knows three panel makes and picks one by the panel's ID.
+// This firmware doesn't read the ID yet: it starts with the default and the
+// button can step through the others (screens.c).
+enum lcd_panel {
+	LCD_PANEL_DEFAULT = 0,  // the stock firmware's usual table
+	LCD_PANEL_TYPE9,
+	LCD_PANEL_TYPE4,
+	LCD_PANEL_COUNT,
+};
+
+// 16-bit colours, RGB565.
+#define LCD_BLACK   0x0000
+#define LCD_WHITE   0xFFFF
+#define LCD_RED     0xF800
+#define LCD_GREEN   0x07E0
+#define LCD_BLUE    0x001F
+#define LCD_YELLOW  0xFFE0
+#define LCD_CYAN    0x07FF
+#define LCD_MAGENTA 0xF81F
+#define LCD_GREY    0x7BEF
+
+// Sets up the SPI pins and sends the panel's init table. Blocks for about
+// 150 ms.
+void lcd_init(enum lcd_panel panel);
+
+void lcd_backlight(int on);
+
+// Fills the panel's whole memory, beyond the visible area, so that
+// differences between panel makes in where the image starts don't leave
+// stale pixels.
+void lcd_clear(u16 colour);
+
+void lcd_fill_rect(int x, int y, int width, int height, u16 colour);
+
+// Draws ASCII text in the 5 x 7 font (font.h), each dot `scale` pixels wide,
+// in cells of 6 x 8 dots.
+void lcd_draw_text(int x, int y, const char *text, u16 colour, u16 background, int scale);
+
+#endif

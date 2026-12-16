@@ -72,29 +72,46 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
             state.transfer?.let { TransferSection(it) }
             state.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-            if (status.runningDumper) {
+            if (status.runningRetroWatch) {
+                RetroWatchSection(state.dumperStatus, viewModel)
+                if (state.dumperStatus?.let { it.kept && !it.updateAllowed } == true) {
+                    SendImageSection(
+                        title = "Send an update",
+                        intro = "The update goes into the watch's other bank, where the previous firmware is: that " +
+                            "firmware is replaced. If it's the stock firmware, send the stock image " +
+                            "(firmware/stock in the project) the same way to get it back. RetroWatch keeps running " +
+                            "until the new image has arrived whole and checked out; the new one then starts on trial.",
+                        status = status,
+                        state = state,
+                        viewModel = viewModel,
+                    )
+                }
+                FlashBackupSection(state, viewModel)
+                ChipSection(state.chipIds, viewModel::readChipIds)
+            } else if (status.runningOurFirmware) {
                 DumperStatusSection(state.dumperStatus, viewModel)
                 FlashBackupSection(state, viewModel)
                 ChipSection(state.chipIds, viewModel::readChipIds)
                 PinsSection(state, viewModel)
                 I2cSection(state.i2cResult, viewModel)
                 AnalogSection(state.analogResult, viewModel::readAnalog)
-                if (state.dumperStatus?.updateAllowed == true) {
-                    SendImageSection(
-                        title = "Rescue: send an image",
-                        intro = "The dumper couldn't restore the stock firmware, so it takes a new image into the stock " +
-                            "firmware's place: a fixed dumper, the stock firmware rebuilt from a dump, or our own.",
-                        status = status,
-                        state = state,
-                        viewModel = viewModel,
-                    )
-                }
-            } else if (status.connection == ConnectionState.READY && status.deviceInfo != null) {
+            }
+            if (status.runningOurFirmware && state.dumperStatus?.updateAllowed == true) {
                 SendImageSection(
-                    title = "Send the dumper",
-                    intro = "The dumper goes in through the watch's own update path. Before anything else it makes the " +
-                        "stock firmware the one that starts again, then it lets this app read the flash. " +
-                        "The watch's screen stays dark while it runs. Restart it from here to go back to the stock firmware.",
+                    title = "Rescue: send an image",
+                    intro = "The watch couldn't put the previous firmware back, so it takes a new image into that " +
+                        "firmware's place: the stock firmware, a fixed dumper, or RetroWatch.",
+                    status = status,
+                    state = state,
+                    viewModel = viewModel,
+                )
+            } else if (!status.runningOurFirmware && status.connection == ConnectionState.READY && status.deviceInfo != null) {
+                SendImageSection(
+                    title = "Send our firmware",
+                    intro = "Our dumper or RetroWatch goes in through the watch's own update path. Before anything else " +
+                        "either one makes the stock firmware the one that starts again, so it runs on trial: any " +
+                        "restart brings the stock firmware back. The dumper keeps the screen dark and lets this app " +
+                        "read the flash; RetroWatch runs the watch, and once kept, takes its own updates.",
                     status = status,
                     state = state,
                     viewModel = viewModel,
@@ -139,14 +156,13 @@ private fun WatchFirmwareSection(status: WatchStatus, state: FirmwareUiState, on
         val running = when {
             status.connection != ConnectionState.READY -> "not connected"
             status.deviceInfo == null -> "asking…"
-            status.runningDumper -> "our dumper"
-            else -> "stock firmware ${status.deviceInfo.firmwareVersion}"
+            else -> "${status.deviceInfo.firmware.label} ${status.deviceInfo.firmwareVersion}"
         }
         InfoRow("Running", running)
-        if (status.runningDumper) {
+        if (status.runningOurFirmware) {
             InfoRow("Restore", state.dumperStatus?.state?.label ?: "asking…")
         }
-        if (!status.runningDumper) {
+        if (!status.runningOurFirmware) {
             Text(
                 "If the watch is stuck on its update screen after a transfer stopped, this ends the update; " +
                     "it restarts with the firmware it had.",
@@ -157,7 +173,7 @@ private fun WatchFirmwareSection(status: WatchStatus, state: FirmwareUiState, on
             }
         }
         Text(
-            "Details and safety notes: firmware/dumper/README.md in the project.",
+            "Details and safety notes: firmware/dumper/README.md and firmware/retrowatch/README.md in the project.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -220,8 +236,8 @@ private fun ConfirmSendDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "The watch checks the whole image before it switches; if anything is off it keeps the firmware " +
-                        "it has. Once it switches, only this app can talk to it until the dumper hands back to the " +
-                        "stock firmware. This has not been tried on a KW18 yet: try it on a spare TLSR8232 device first.",
+                        "it has. A new image of ours starts on trial: the next restart goes back to the firmware " +
+                        "before it, unless you keep it here. Keep the phone near the watch until it has restarted.",
                 )
                 CheckRow("The watch is on its charger", onCharger) { onCharger = it }
                 CheckRow("I understand the risk", understood) { understood = it }
@@ -246,21 +262,15 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
 private fun DumperStatusSection(status: DumperReply.Status?, viewModel: FirmwareViewModel) {
     Section(title = "Dumper", icon = R.drawable.ic_connection) {
         if (status == null) {
-            Text("Asking the dumper how the restore went…")
+            Text("Asking the watch how the restore went…")
         } else {
-            InfoRow("Restore", status.state.label)
-            if (status.error != RestoreError.OK) InfoRow("Stopped because", status.error.label)
-            if (status.resumed) InfoRow("Resumed", "finished an interrupted earlier run")
-            if (status.banksKnown) {
-                InfoRow("Dumper at", "0x%06X".format(status.ownBank))
-                InfoRow("Stock firmware at", "0x%06X, %d bytes".format(status.stockBank, status.stockSize))
-            }
-            InfoRow("Takes updates", if (status.updateAllowed) "yes (stuck)" else "no")
+            RestoreRows(status)
             when (status.state) {
-                RestoreState.DONE -> Text("The stock firmware starts again the next time the watch restarts: from here, " +
-                    "or by itself 10 minutes after the app disconnects.")
-                RestoreState.FAILED -> Text("The stock firmware can't start yet. Don't restart the watch: the dumper " +
-                    "would come back in the same state. Send a rescue image below.", color = MaterialTheme.colorScheme.error)
+                RestoreState.DONE -> Text(
+                    "The stock firmware starts again the next time the watch restarts: from here, " +
+                        "or by itself 10 minutes after the app disconnects.",
+                )
+                RestoreState.FAILED -> StuckText()
                 else -> Unit
             }
         }
@@ -269,6 +279,109 @@ private fun DumperStatusSection(status: DumperReply.Status?, viewModel: Firmware
             Button(onClick = viewModel::restartWatch, enabled = status?.state == RestoreState.DONE) { Text("Back to stock") }
         }
     }
+}
+
+/** RetroWatch's state: on trial, kept or stuck, with the buttons that change it. */
+@Composable
+private fun RetroWatchSection(status: DumperReply.Status?, viewModel: FirmwareViewModel) {
+    var confirmingKeep by remember { mutableStateOf(false) }
+    var confirmingBack by remember { mutableStateOf(false) }
+
+    Section(title = "RetroWatch", icon = R.drawable.ic_connection) {
+        if (status == null) {
+            Text("Asking RetroWatch how it started…")
+        } else {
+            RestoreRows(status)
+            when (status.state) {
+                RestoreState.DONE -> Text(
+                    "On trial: the firmware before it starts again the next time the watch restarts, from here or " +
+                        "by holding the watch's button for 10 s. Keep it to make it the firmware that starts, and " +
+                        "to send it updates. Check that the watch stays connected first.",
+                )
+                RestoreState.KEPT -> Text(
+                    if (status.canGoBack) {
+                        "Kept: RetroWatch starts after every restart. The firmware before it is still on the " +
+                            "watch; go back to it from here or by holding the watch's button for 10 s."
+                    } else {
+                        "Kept: RetroWatch starts after every restart. The other bank was freed for an update, so " +
+                            "there's nothing to go back to; send another image instead."
+                    },
+                )
+                RestoreState.FAILED -> StuckText()
+                else -> Unit
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = viewModel::refreshStatus) { Text("Refresh") }
+            if (status?.onTrial == true) {
+                Button(onClick = { confirmingKeep = true }) { Text("Keep RetroWatch") }
+            }
+            OutlinedButton(onClick = { confirmingBack = true }, enabled = status?.canGoBack == true) { Text("Go back") }
+        }
+    }
+
+    if (confirmingKeep) {
+        AlertDialog(
+            onDismissRequest = { confirmingKeep = false },
+            title = { Text("Keep RetroWatch?") },
+            text = {
+                Text(
+                    "RetroWatch becomes the firmware that starts after every restart. The firmware before it " +
+                        "stays on the watch, and you can go back to it from here or with the button. Keep it " +
+                        "only once it has stayed connected for a while: if its Bluetooth breaks later, the " +
+                        "button is the only way back.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmingKeep = false; viewModel.keepRetroWatch() }) { Text("Keep") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingKeep = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmingBack) {
+        AlertDialog(
+            onDismissRequest = { confirmingBack = false },
+            title = { Text("Go back?") },
+            text = {
+                Text(
+                    if (status?.onTrial == true) {
+                        "The watch restarts into the firmware it had before RetroWatch."
+                    } else {
+                        "The watch puts the firmware it had before RetroWatch back in charge and restarts into " +
+                            "it. RetroWatch stays in its bank until something else is sent."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingBack = false
+                    if (status?.onTrial == true) viewModel.restartWatch() else viewModel.goBack()
+                }) { Text("Go back") }
+            },
+            dismissButton = { TextButton(onClick = { confirmingBack = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun RestoreRows(status: DumperReply.Status) {
+    InfoRow("State", status.state.label)
+    if (status.error != RestoreError.OK) InfoRow("Stopped because", status.error.label)
+    if (status.resumed) InfoRow("Resumed", "finished an interrupted earlier run")
+    InfoRow("Running from", "0x%06X".format(status.ownBank))
+    if (status.banksKnown) {
+        InfoRow("Previous firmware at", "0x%06X, %d bytes".format(status.stockBank, status.stockSize))
+    }
+    InfoRow("Takes updates", if (status.updateAllowed) "yes" else "no")
+}
+
+@Composable
+private fun StuckText() {
+    Text(
+        "The firmware before it can't start yet. Don't restart the watch: it would come back in the same " +
+            "state. Send a rescue image below.",
+        color = MaterialTheme.colorScheme.error,
+    )
 }
 
 @Composable

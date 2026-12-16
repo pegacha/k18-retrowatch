@@ -17,7 +17,10 @@ import io.github.pegacha.retrowatch.protocol.DumperCommands
 import io.github.pegacha.retrowatch.protocol.DumperReply
 import io.github.pegacha.retrowatch.protocol.FirmwareImage
 import io.github.pegacha.retrowatch.protocol.InvalidImageException
+import io.github.pegacha.retrowatch.protocol.RestoreError
 import io.github.pegacha.retrowatch.protocol.TelinkOta
+import io.github.pegacha.retrowatch.protocol.UpdateGate
+import io.github.pegacha.retrowatch.protocol.WatchFirmware
 import io.github.pegacha.retrowatch.watch.WatchStatus
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -27,6 +30,7 @@ import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,8 +75,10 @@ data class FirmwareUiState(
 )
 
 /**
- * The firmware screen: sends our dumper to a watch running its stock firmware, then, while the
- * watch runs the dumper, reads its flash and probes the board. See firmware/dumper/README.md.
+ * The firmware screen: sends our images (the dumper, RetroWatch) to a watch running its stock
+ * firmware; while the dumper runs, reads the flash and probes the board; while RetroWatch runs,
+ * keeps it, goes back, or sends it an update through its own update path. See
+ * firmware/dumper/README.md and firmware/retrowatch/README.md.
  */
 class FirmwareViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -92,7 +98,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
     init {
         // Each time the dumper comes up, find out how its restore went.
         viewModelScope.launch {
-            watchManager.status.map { it.runningDumper }.distinctUntilChanged().collect { running ->
+            watchManager.status.map { it.runningOurFirmware }.distinctUntilChanged().collect { running ->
                 if (running) {
                     refreshStatus()
                     readChipIds()
@@ -131,17 +137,24 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
             SendCheck("Connected to the watch", status.connection == ConnectionState.READY),
             SendCheck("Image file checks out (Telink header, size, CRC)", image != null),
         )
-        if (status.runningDumper) {
-            val dumperStatus = state.dumperStatus
-            checks += SendCheck("The dumper is stuck and takes updates", dumperStatus?.updateAllowed == true)
-            checks += SendCheck("Image fits before the dumper (${(dumperStatus?.let(::updateRoom) ?: 0) / 1024} KB)",
-                image != null && dumperStatus != null && image.size <= updateRoom(dumperStatus))
+        val ourStatus = state.dumperStatus
+        if (status.runningRetroWatch && ourStatus?.canKeep == true && !ourStatus.updateAllowed) {
+            // RetroWatch's own update path: the image goes into the other bank.
+            checks += SendCheck("RetroWatch is kept (a trial image can't take updates)", ourStatus.kept)
+            checks += SendCheck("Image fits a bank (${BANK_ROOM / 1024} KB)", image != null && image.size <= BANK_ROOM)
+            checks += SendCheck("Battery at least $MIN_BATTERY% (now ${status.batteryPercent ?: "?"}%)",
+                (status.batteryPercent ?: 0) >= MIN_BATTERY)
+        } else if (status.runningOurFirmware) {
+            checks += SendCheck("The watch is stuck and takes updates", ourStatus?.updateAllowed == true)
+            checks += SendCheck("Image fits before our image (${(ourStatus?.let(::updateRoom) ?: 0) / 1024} KB)",
+                image != null && ourStatus != null && image.size <= updateRoom(ourStatus))
         } else {
             val info = status.deviceInfo
             checks += SendCheck("Watch runs its stock firmware (version ${info?.firmwareVersion ?: "?"})",
-                info != null && info.firmwareVersion >= WatchStatus.DUMPER_VERSION_LIMIT && watchManager.deviceInfoPacket != null)
-            checks += SendCheck("Image is our dumper, with an identity block", image != null && image.isDumper && image.hasIdentityBlock)
-            checks += SendCheck("Image fits the watch's update area (${MAX_STOCK_UPDATE / 1024} KB)", image != null && image.size <= MAX_STOCK_UPDATE)
+                info != null && info.firmware == WatchFirmware.STOCK && watchManager.deviceInfoPacket != null)
+            checks += SendCheck("Image is ours (dumper or RetroWatch), with an identity block", image != null && image.isOurs && image.hasIdentityBlock)
+            checks += SendCheck("Image fits the second bank, short of the stock graphics (${BANK_ROOM / 1024} KB)",
+                image != null && image.size <= BANK_ROOM)
             checks += SendCheck("Battery at least $MIN_BATTERY% (now ${status.batteryPercent ?: "?"}%)",
                 (status.batteryPercent ?: 0) >= MIN_BATTERY)
             checks += SendCheck("Not paired in Android's Bluetooth settings (the dumper can't encrypt a link)",
@@ -160,16 +173,23 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             val image = try {
-                // The dumper keeps the watch's address, so the app finds it again by itself.
+                // Our images keep the watch's address, so the app finds the watch again by itself.
                 val address = status.savedAddress
                 val deviceInfo = watchManager.deviceInfoPacket
-                if (chosen.isDumper && address != null && deviceInfo != null) chosen.withIdentity(address, deviceInfo) else chosen
+                if (chosen.isOurs && address != null && deviceInfo != null) chosen.withIdentity(address, deviceInfo) else chosen
             } catch (e: InvalidImageException) {
                 _state.update { it.copy(transfer = Transfer(0, 0, finished = true, message = e.message)) }
                 return@launch
             }
 
             val packets = TelinkOta.allPackets(image.bytes())
+            if (status.runningRetroWatch && current.dumperStatus?.kept == true) {
+                val problem = prepareRetroWatchUpdate(packets.size)
+                if (problem != null) {
+                    _state.update { it.copy(transfer = Transfer(0, packets.size, finished = true, message = problem)) }
+                    return@launch
+                }
+            }
             _state.update { it.copy(transfer = Transfer(0, packets.size, message = SETTLING)) }
             val startedAt = System.currentTimeMillis()
             val stopped = watchManager.sendFirmwareUpdate(packets) { count ->
@@ -188,7 +208,33 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // ---- While the dumper runs ----
+    /**
+     * Asks a kept RetroWatch to free and erase its other bank, and waits until it takes the
+     * update. Returns null when it's ready, or why not.
+     */
+    private suspend fun prepareRetroWatchUpdate(packetCount: Int): String? {
+        val startedAt = System.currentTimeMillis()
+        while (System.currentTimeMillis() - startedAt < PREPARE_TIMEOUT_MS) {
+            when (val answer = dumper.prepareUpdate()) {
+                is DumperAnswer.Reply -> {
+                    val reply = answer.reply
+                    if (reply.error != RestoreError.OK) return "RetroWatch can't take an update: ${reply.error.label}."
+                    if (reply.ready) return null
+                    if (reply.gate == UpdateGate.FAILED) return "RetroWatch couldn't erase its other bank. It keeps running as it was."
+                    _state.update {
+                        it.copy(transfer = Transfer(0, packetCount,
+                            message = "Making room on the watch: ${reply.sectorsErased} of ${reply.sectorCount} sectors erased."))
+                    }
+                }
+                is DumperAnswer.Refused -> return "RetroWatch refused the update (${answer.refusal.code})."
+                DumperAnswer.NoAnswer -> Unit  // busy erasing, or a slow link: ask again
+            }
+            delay(PREPARE_POLL_MS)
+        }
+        return "RetroWatch didn't get ready for the update in time. Nothing was sent."
+    }
+
+    // ---- While our firmware runs ----
 
     fun refreshStatus() = runCommand("Status") {
         answerOf(dumper.status())?.let { status -> _state.update { it.copy(dumperStatus = status) } }
@@ -296,6 +342,21 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
         answerOf(dumper.reboot())
     }
 
+    /** Makes the RetroWatch on trial the firmware that boots from now on. */
+    fun keepRetroWatch() = runCommand("Keep") {
+        answerOf(dumper.keep())?.let { reply ->
+            if (reply.error != RestoreError.OK) _state.update { it.copy(problem = "Keep: ${reply.error.label}.") }
+        }
+        answerOf(dumper.status())?.let { status -> _state.update { it.copy(dumperStatus = status) } }
+    }
+
+    /** Puts the previous firmware back; the watch restarts into it. */
+    fun goBack() = runCommand("Go back") {
+        answerOf(dumper.goBack())?.let { reply ->
+            if (reply.error != RestoreError.OK) _state.update { it.copy(problem = "Go back: ${reply.error.label}.") }
+        }
+    }
+
     // ---- Helpers ----
 
     private fun onPinsChanged(change: DumperReply.PinsChanged) {
@@ -387,8 +448,15 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
         private const val SETTLING =
             "Waiting for the link to settle on the watch's own slow setting (up to 30 s). Keep the phone near the watch."
 
+        /** An image's bank: from 0x20000 up to the stock graphics at 0x3C000 (check_image.py). */
+        const val BANK_ROOM = 0x1C000
+
         /** The SDK's default update area, 128 KB, less a little for its own bookkeeping. */
         private const val MAX_STOCK_UPDATE = 124 * 1024
+
+        /** Erasing the other bank takes about 5 s; leave room for a slow link. */
+        private const val PREPARE_TIMEOUT_MS = 60_000L
+        private const val PREPARE_POLL_MS = 1_000L
 
         /** Mirrors aim_updates_at_stock_bank() in the dumper: up to the dumper, at most 256 KB. */
         fun updateRoom(status: DumperReply.Status): Int {

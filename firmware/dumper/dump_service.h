@@ -5,7 +5,7 @@
 
 #include "restore.h"
 
-void dump_service_init(const restore_report_t *report);
+void dump_service_init(restore_report_t *report);
 
 // Call on every main-loop pass: streams pending data and handles timeouts.
 void dump_service_poll(void);

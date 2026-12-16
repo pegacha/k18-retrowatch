@@ -16,7 +16,9 @@ sealed interface WatchReply {
         val bleType: Int,
         val screenSize: Int,
         val supportsCustomDial: Boolean,
-    ) : WatchReply
+    ) : WatchReply {
+        val firmware: WatchFirmware get() = WatchFirmware.fromVersion(firmwareVersion)
+    }
 
     /** Today's totals. Units are as the vendor app labels them. */
     data class ActivitySummary(

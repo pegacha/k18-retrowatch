@@ -1,10 +1,16 @@
-// Puts the stock firmware back in charge of booting.
+// Decides which firmware image the boot ROM starts.
 //
-// When the stock firmware accepts an update, it marks the new image valid and
-// zeroes the boot flag of its own image. Run once at start-up, before
-// Bluetooth, restore_stock_firmware() makes the stock image valid again and
-// then marks this dumper invalid, so every later reboot starts the stock
-// firmware. See firmware/dumper/README.md for the full reasoning.
+// An update marks the new image valid and zeroes the boot flag of the image
+// that took it (the "previous" image: the stock firmware, or an earlier image
+// of ours). Run once at start-up, before Bluetooth, restore_stock_firmware()
+// makes the previous image valid again and then marks this image invalid, so
+// a new image runs on trial: any restart goes back to the previous one. See
+// firmware/dumper/README.md for the full reasoning.
+//
+// RetroWatch can then be kept (restore_keep()): it becomes the image that
+// boots, and the previous one is only set aside, so restore_go_back() can
+// bring it back. To take an update itself, a kept image gives up the previous
+// image's bank (restore_release_previous()); see firmware/retrowatch/README.md.
 #pragma once
 
 #include "tl_common.h"
@@ -13,6 +19,7 @@ enum restore_state {
 	RESTORE_RUNNING = 1,
 	RESTORE_DONE = 2,     // stock image valid, dumper marked invalid
 	RESTORE_FAILED = 3,   // see restore_report_t.error; the dumper keeps running
+	RESTORE_KEPT = 4,     // this image was kept: it boots, nothing was restored
 };
 
 enum restore_error {
@@ -31,6 +38,11 @@ enum restore_error {
 	RESTORE_ERR_STOCK_PROGRAM_FAILED,   // the stock sector didn't read back right
 	RESTORE_ERR_STOCK_FLAG_FAILED,      // the stock boot flag didn't stick
 	RESTORE_ERR_OWN_FLAG_FAILED,        // the dumper's own boot flag didn't clear
+	RESTORE_ERR_NOT_ON_TRIAL,           // keep: only after a finished restore
+	RESTORE_ERR_NO_PREVIOUS_COPY,       // go back: no saved copy of the previous image
+	RESTORE_ERR_OWN_SECTOR_FAILED,      // keep: this image's first sector didn't rewrite
+	RESTORE_ERR_NOT_KEPT,               // release: only a kept image gives up the other bank
+	RESTORE_ERR_RELEASE_FAILED,         // release: a write didn't stick
 };
 
 // What happened, for the status command. Sent as-is over Bluetooth, so the
@@ -48,6 +60,26 @@ typedef struct {
 } restore_report_t;
 
 void restore_stock_firmware(restore_report_t *report);
+
+// Whether a saved copy of the previous image's first sector exists, so
+// restore_go_back() can work.
+int restore_can_go_back(const restore_report_t *report);
+
+// Makes this image the one that boots from now on, after a finished restore
+// (RESTORE_DONE): its own boot flag is made valid again and the previous
+// image's is zeroed. The saved copy stays, for restore_go_back().
+// Returns RESTORE_OK or an enum restore_error.
+int restore_keep(restore_report_t *report);
+
+// Makes the previous image boot again; the caller then restarts the watch.
+int restore_go_back(restore_report_t *report);
+
+// For an update into the previous image's bank: forgets the saved copy and
+// makes sure the previous image can't boot. Kept images only.
+int restore_release_previous(restore_report_t *report);
+
+// Erases one sector of a released bank, checked. Returns 1 on success.
+int restore_erase_released(u32 address);
 
 // CRC-32 as zlib computes it, over flash read through the SPI interface.
 u32 restore_flash_crc(u32 address, u32 length);

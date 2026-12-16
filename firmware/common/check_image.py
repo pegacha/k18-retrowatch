@@ -10,9 +10,13 @@ binary. Fails loudly when:
 - the flash driver's inner routines, or anything they call, aren't in RAM:
   while the chip talks to its flash it can't fetch code from it, so a call
   out of RAM there would crash in the middle of an erase or write;
-- the backup area isn't two whole sectors inside the image;
+- the backup area isn't three whole sectors inside the image;
+- code could run from the image's first sector: restore_keep() rewrites it,
+  so the RAM code copied at start-up must cover all of it;
 - the image header, signature or identity block isn't where the firmware and
-  pack.py expect it.
+  pack.py expect it;
+- the image is too big to sit at 0x20000 without reaching the stock
+  firmware's graphics at 0x3C000.
 
 Usage: python3 check_image.py image.dis image.sym image.bin
 """
@@ -22,6 +26,10 @@ import struct
 import sys
 
 SECTOR = 0x1000
+
+# The stock update writes our image at 0x20000, and the stock firmware's
+# graphics start at 0x3C000, so an image must stay below 0x1C000 bytes.
+MAX_IMAGE_SIZE = 0x1C000
 
 # Who may refer to each flash-writing function. Anything else is an error.
 # The SDK's update and pairing code is linked in, but only reachable through
@@ -35,8 +43,16 @@ ALLOWED_REFERRERS = {
     "flash_mspi_write_ram": {"flash_page_program", "flash_erase_sector"},
     "flash_write_status": set(),
     # Our checked wrappers (restore.c).
-    "erase_sector": {"save_backup", "rewrite_stock_sector"},
-    "program_and_verify": {"save_backup", "rewrite_stock_sector", "clear_own_flag"},
+    "erase_sector": {"save_backup", "rewrite_first_sector", "copy_own_first_sector",
+                     "restore_erase_released"},
+    "program_and_verify": {"save_backup", "rewrite_first_sector", "clear_own_flag",
+                           "copy_own_first_sector", "zero_marker", "restore_keep",
+                           "restore_release_previous"},
+    # restore.c's entry points that write, and who may start them.
+    "restore_keep": {"keep_image"},
+    "restore_go_back": {"go_back", "go_back_or_restart"},
+    "restore_release_previous": {"update_gate_prepare"},
+    "restore_erase_released": {"update_gate_poll"},
     # Gates into SDK code that writes.
     "otaWrite": {"on_ota_write"},
     "ota_set_flag": {"otaWrite"},
@@ -147,12 +163,26 @@ def check_layout(table, image, problems):
     backup_address, backup_size = table.get("backup_area", (None, None))
     if backup_address is None:
         problems.append("no backup_area symbol")
-    elif backup_address % SECTOR or backup_size != 2 * SECTOR \
+    elif backup_address % SECTOR or backup_size != 3 * SECTOR \
             or backup_address + backup_size > len(image):
         problems.append(f"backup area at {backup_address:#x}, size {backup_size}: "
-                        "must be two whole sectors inside the image")
+                        "must be three whole sectors inside the image")
     elif image[backup_address:backup_address + backup_size] != b"\xff" * backup_size:
         problems.append("backup area isn't blank (0xFF) in the image")
+
+    # The start-up code copies the vectors and RAM code (the start of the
+    # image) to RAM and has the CPU fetch that range from there (register
+    # 0x60c, in 256-byte units), so nothing runs from flash below it.
+    ram_units = table.get("_ramcode_size_div_256_", (None, None))[0]
+    if ram_units is None:
+        problems.append("no _ramcode_size_div_256_ symbol")
+    elif ram_units * 256 < SECTOR:
+        problems.append(f"RAM code ends at {ram_units * 256:#x}: code in the first sector "
+                        "would run from flash while restore_keep() rewrites it")
+
+    if len(image) > MAX_IMAGE_SIZE:
+        problems.append(f"image is {len(image):#x} bytes: over {MAX_IMAGE_SIZE:#x}, it would "
+                        "overwrite the stock graphics at 0x3C000")
 
     if image[8:12] != b"KNLT":
         problems.append("no KNLT marker at offset 8")

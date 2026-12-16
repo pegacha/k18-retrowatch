@@ -28,7 +28,7 @@ static u32 host_image_offset(const void *pointer);
 #define STOCK_SIZE      0x1A000
 #define DUMPER_SIZE     0xC910
 #define SIGNATURE_AT    0xC000   // where the build put kSignature
-#define BACKUP_AT       0xA000   // and backup_area
+#define BACKUP_AT       0x9000   // and backup_area
 #define MAX_BOOTS       8
 
 u32 reg_tmr_ctrl;
@@ -129,7 +129,7 @@ static void check_bootable(void)
 
 static int in_backup_area(u32 address)
 {
-	return address >= dumper_bank + BACKUP_AT && address < dumper_bank + BACKUP_AT + 0x2000;
+	return address >= dumper_bank + BACKUP_AT && address < dumper_bank + BACKUP_AT + 0x3000;
 }
 
 // Everything outside the stock image, the backup area and the dumper's flag
@@ -242,7 +242,7 @@ static void set_up(u32 stock_at, u32 dumper_at)
 	dumper[0x19] = (DUMPER_SIZE >> 8) & 0xFF;
 	dumper[0x1A] = 0;
 	dumper[0x1B] = 0;
-	memset(dumper + BACKUP_AT, 0xFF, 0x2000);
+	memset(dumper + BACKUP_AT, 0xFF, 0x3000);
 	memcpy(dumper + SIGNATURE_AT, kSignature, sizeof kSignature);
 
 	memcpy(original, flash, FLASH_BYTES);

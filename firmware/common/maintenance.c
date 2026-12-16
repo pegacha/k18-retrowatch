@@ -14,8 +14,9 @@
 #define TX_FIFO_LIMIT    10      // leave room in the SDK's 16-entry queue
 #define REBOOT_DELAY_US  300000  // lets the reply go out first
 
-static const restore_report_t *restore_report;
+static restore_report_t *restore_report;
 static maintenance_send_fn send_packet;
+static int keep_supported;
 
 static u32 stream_next;
 static u32 stream_end;
@@ -64,7 +65,9 @@ static void reply_status(void)
 	put24(packet + 8, restore_report->stock_bank);
 	put24(packet + 11, restore_report->stock_size);
 	put32(packet + 14, restore_report->backup_crc);
-	packet[18] = update_gate_allowed();
+	packet[18] = (update_gate_allowed() ? STATUS_UPDATES_OPEN : 0)
+		| (restore_can_go_back(restore_report) ? STATUS_CAN_GO_BACK : 0)
+		| (keep_supported ? STATUS_CAN_KEEP : 0);
 	packet[19] = MAINTENANCE_PROTOCOL_VERSION;
 	send_packet(packet);
 }
@@ -108,20 +111,60 @@ static void reply_chip_ids(void)
 	send_packet(packet);
 }
 
-static void request_reboot(void)
+void maintenance_request_reboot(void)
 {
-	u8 packet[PACKET_SIZE] = {OP_REBOOT};
-	send_packet(packet);
 	reboot_pending = 1;
 	reboot_requested_at = clock_time();
 }
 
+static void request_reboot(void)
+{
+	u8 packet[PACKET_SIZE] = {OP_REBOOT};
+	send_packet(packet);
+	maintenance_request_reboot();
+}
+
+// Replies [opcode, result]: 0, or an enum restore_error.
+static void reply_result(u8 opcode, int error)
+{
+	u8 packet[PACKET_SIZE] = {opcode, error};
+	send_packet(packet);
+}
+
+static __attribute__((noinline)) void keep_image(void)
+{
+	reply_result(OP_KEEP, restore_report->state == RESTORE_KEPT
+		? RESTORE_OK : restore_keep(restore_report));
+}
+
+static __attribute__((noinline)) void go_back(void)
+{
+	int error = restore_go_back(restore_report);
+	reply_result(OP_GO_BACK, error);
+	if (error == RESTORE_OK) {
+		maintenance_request_reboot();
+	}
+}
+
+// Replies [OP_UPDATE, result, gate state, sectors erased, sectors in all].
+// The app repeats the command until the gate state is GATE_OPEN.
+static void prepare_update(void)
+{
+	u8 packet[PACKET_SIZE] = {OP_UPDATE};
+	packet[1] = update_gate_prepare();
+	packet[2] = update_gate_state();
+	packet[3] = update_gate_sectors_done();
+	packet[4] = update_gate_sector_count();
+	send_packet(packet);
+}
+
 // ---------------------------------------------------------------------------
 
-void maintenance_init(const restore_report_t *report, maintenance_send_fn send)
+void maintenance_init(restore_report_t *report, maintenance_send_fn send, int can_keep)
 {
 	restore_report = report;
 	send_packet = send;
+	keep_supported = can_keep;
 }
 
 int maintenance_handle(const u8 *data, int length)
@@ -135,6 +178,15 @@ int maintenance_handle(const u8 *data, int length)
 	case OP_CRC:      reply_crc(args); return 1;
 	case OP_REBOOT:   request_reboot(); return 1;
 	case OP_CHIP_IDS: reply_chip_ids(); return 1;
+	default:          break;
+	}
+	if (!keep_supported) {
+		return 0;
+	}
+	switch (data[0]) {
+	case OP_KEEP:     keep_image(); return 1;
+	case OP_GO_BACK:  go_back(); return 1;
+	case OP_UPDATE:   prepare_update(); return 1;
 	default:          return 0;
 	}
 }

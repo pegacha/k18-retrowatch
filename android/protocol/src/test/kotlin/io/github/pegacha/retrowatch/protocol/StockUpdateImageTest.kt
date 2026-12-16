@@ -22,7 +22,7 @@ class StockUpdateImageTest {
         val image = FirmwareImage.from(file.readBytes())
 
         assertEquals(STOCK_SIZE + 16, image.size)
-        assertFalse(image.isDumper)
+        assertFalse(image.isOurs)
         assertFalse(image.hasIdentityBlock)
     }
 

@@ -263,7 +263,7 @@ static void on_disconnect(u8 event, u8 *data, int length)
 	watching_pins = 0;
 }
 
-void dump_service_init(const restore_report_t *report)
+void dump_service_init(restore_report_t *report)
 {
 	static const u8 kAdvertising[] = {
 		0x02, 0x01, 0x05,                  // flags: LE only, limited discoverable
@@ -274,7 +274,7 @@ void dump_service_init(const restore_report_t *report)
 
 	restore_report = report;
 	update_gate_init(report);
-	maintenance_init(report, send_packet);
+	maintenance_init(report, send_packet, 0);
 
 	factory_choose_identity(mac, device_info);
 	factory_load_radio_calibration();
