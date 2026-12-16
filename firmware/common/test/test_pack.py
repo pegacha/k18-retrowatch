@@ -113,8 +113,14 @@ def main():
     check("0x5D without byte 7 = 2 is refused at the first packet",
           not stock_update(vendor_packets(bytes(wrong_marker)))[0])
 
-    check("the raw build is refused (size is a multiple of 16)",
-          not stock_update(vendor_packets(raw))[0])
+    # The update code takes an image only if its last packet index equals
+    # size // 16, which a size that's a multiple of 16 never meets. pack.py
+    # always appends 4 bytes; an unpacked build may or may not be accepted,
+    # depending on its length, and the app refuses one without the CRC.
+    whole_packets = bytearray(raw) + b"\xff" * (-len(raw) % 16)
+    struct.pack_into("<I", whole_packets, 0x18, len(whole_packets))
+    check("a build that fills whole packets is refused",
+          not stock_update(vendor_packets(bytes(whole_packets)))[0])
 
     for position in (0x40, len(image) // 2, len(image) - 5):
         broken = bytearray(image)
