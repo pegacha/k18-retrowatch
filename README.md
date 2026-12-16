@@ -15,6 +15,7 @@ Custom firmware and an Android companion app for the KW18 retro smartwatch
 | `tools/swsdump/` | reads the watch's flash over its SWS pin, with an M5StickS3 as the programmer |
 | `firmware/dumper/` | a small firmware sent through the watch's own update path: restores the stock firmware first, then offers the flash and board probes over Bluetooth. Has run on the watch |
 | `tools/sync_wiki.py` | publishes the Obsidian notes to the GitHub wiki |
+| `tools/stock_faces.py` | renders the stock firmware's three watch faces from its own graphics, with random values |
 | `firmware/retrowatch/` | RetroWatch, our own firmware: runs on trial until kept, then takes its own updates. Not yet run on the watch |
 | `firmware/common/` | code every image of ours shares: the restore, the update gate, the maintenance commands, packing and checks, with their power-cut tests |
 | `firmware/stock/` | the stock firmware 2806, cleaned of personal data, and packed for the update path |
