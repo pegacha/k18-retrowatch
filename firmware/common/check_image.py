@@ -1,4 +1,5 @@
-"""Checks a dumper build before it can go anywhere near a watch.
+"""Checks a build of one of our images (the dumper, RetroWatch) before it can
+go anywhere near a watch.
 
 Run by `make check`, which feeds it the disassembly (objdump -dr, with the
 relocations kept by --emit-relocs), the symbol table (nm -S -n) and the
@@ -13,7 +14,7 @@ binary. Fails loudly when:
 - the image header, signature or identity block isn't where the firmware and
   pack.py expect it.
 
-Usage: python3 check_image.py dumper.dis dumper.sym dumper.bin
+Usage: python3 check_image.py image.dis image.sym image.bin
 """
 
 import re
@@ -43,7 +44,7 @@ ALLOWED_REFERRERS = {
     "smp_write_flash_page": {"blc_smp_param_Cleanflash", "blc_smp_param_initFlashAddr",
                              "blc_smp_param_deleteByIndex", "blc_smp_param_add"},
     "blc_smp_param_initFlashAddr": {"blc_smp_paramInit"},
-    # Only reached when pairing is enabled; the dumper passes 0 (disabled),
+    # Only reached when pairing is enabled; our images pass 0 (disabled),
     # which returns before this call.
     "blc_smp_paramInit": {"bls_smp_enableParing"},
     "blc_smp_param_Cleanflash": {"blc_smp_param_initFlashAddr", "bls_smp_enableParing"},
@@ -164,7 +165,7 @@ def check_layout(table, image, problems):
         problems.append("no kSignature symbol")
     else:
         signature = image[signature_address:signature_address + 16]
-        if not signature.startswith(b"KW18-dumper-") or image.count(signature) != 1:
+        if not signature.startswith(b"KW18-") or image.count(signature) != 1:
             problems.append("the signature must appear exactly once")
 
     if image.count(b"KW18IDNT") != 1:

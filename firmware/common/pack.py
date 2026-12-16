@@ -1,5 +1,6 @@
-"""Turns the dumper build (_build/dumper.bin) into an image the KW18's stock
-update code accepts, optionally filled in with the watch's identity.
+"""Turns a build of one of our images (the dumper's _build/dumper.bin, or
+RetroWatch's _build/retrowatch.bin) into an image the KW18's stock update
+code accepts, optionally filled in with the watch's identity.
 
 The stock update code (Telink 8232 SDK, ble_ll_ota.o) wants:
 - the image size at offset 0x18, and the last packet index equal to
@@ -12,14 +13,14 @@ The stock update code (Telink 8232 SDK, ble_ll_ota.o) wants:
   2026-12-14: the watch restarted at once, twice);
 - with byte 6 = 0x00, no CRC check. Any other value is refused.
 
-The identity block ("KW18IDNT", see dump_service.c) gets the watch's own
+The identity block ("KW18IDNT", see firmware/dumper/dump_service.c) gets the watch's own
 Bluetooth address and its stock device-info reply with the version lowered,
 so the vendor app would see an older KW18. Never commit an image filled in
 with a real address.
 
 Usage:
-    python pack.py _build/dumper.bin dumper_ota.bin
-    python pack.py _build/dumper.bin dumper_ota.bin \\
+    python pack.py ../dumper/_build/dumper.bin dumper_ota.bin
+    python pack.py ../dumper/_build/dumper.bin dumper_ota.bin \\
         --mac AA:BB:CC:11:22:33 --device-info 0cf60a...  [--version 1]
 """
 
@@ -88,7 +89,7 @@ def pack(raw, crc_check=True):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("input", help="_build/dumper.bin")
+    parser.add_argument("input", help="the build, e.g. ../dumper/_build/dumper.bin")
     parser.add_argument("output", help="image to send to the watch")
     parser.add_argument("--mac", help="the watch's Bluetooth address, AA:BB:CC:11:22:33")
     parser.add_argument("--device-info", help="the stock reply to 0x0C, 40 hex digits")

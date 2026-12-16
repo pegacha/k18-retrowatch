@@ -7,7 +7,7 @@ share code with pack.py), and acceptance only when the last index equals
 size // 16. Packets are built the way the vendor app's OtaPacketParser
 builds them.
 
-Usage: python test_pack.py ../_build/dumper.bin
+Usage: python test_pack.py ../../dumper/_build/dumper.bin  (or any build)
 """
 
 import pathlib

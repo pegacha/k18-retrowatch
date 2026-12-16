@@ -21,6 +21,7 @@
 #include "restore.h"
 
 #include "drivers.h"
+#include "image_signature.h"
 #include "watchdog_ctl.h"
 
 #define FLASH_SIZE        0x80000
@@ -46,11 +47,9 @@
 static const u8 kMarkerTail[3] = {'N', 'L', 'T'};
 
 // Found again through the SPI interface to learn which bank the ROM booted.
-// The last bytes are random, so no other image contains this.
-static const u8 kSignature[16] = {
-	'K', 'W', '1', '8', '-', 'd', 'u', 'm', 'p', 'e', 'r', '-',
-	0x5e, 0xa3, 0x71, 0x0c,
-};
+// Each image has its own (image_signature.h, next to its main.c): "KW18-",
+// its name, then random bytes, so no other image contains it.
+static const u8 kSignature[16] = IMAGE_SIGNATURE;
 
 // Two sectors inside this image, left blank (0xFF) by the build: the first
 // holds the copy of the stock first sector, the second its header. They sit

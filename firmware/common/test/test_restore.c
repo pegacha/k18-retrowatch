@@ -11,7 +11,7 @@
 // and at the end, that the stock image is back byte for byte and nothing
 // outside the expected sectors changed.
 //
-// Build and run: make -C .. test   (plain gcc, no SDK needed)
+// Build and run: make test in firmware/common (plain gcc, no SDK needed)
 
 #include <setjmp.h>
 #include <stdio.h>

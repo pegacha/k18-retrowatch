@@ -39,7 +39,7 @@ These facts come from the 8232 SDK, disassembled (`liblt_5316.a`):
 So once the dumper is installed, the stock image no longer boots. Marking the
 dumper invalid on its own would leave nothing bootable.
 
-### What the dumper does first (`restore.c`)
+### What the dumper does first (`common/restore.c`)
 
 | Step | What | If the power fails here |
 |---|---|---|
@@ -68,6 +68,10 @@ and keeps running so the phone can find out why:
 
 ### Tests
 
+The restore, the update gate, the maintenance commands, the identity block,
+`pack.py`, `check_image.py` and their tests live in `firmware/common`, shared
+with our other images.
+
 - **`make test`** runs the real `restore.c` on the PC against simulated NOR
   flash (a write only clears bits, an erase sets a 4 KB sector to `0xFF`)
   and a model of the boot ROM.
@@ -94,7 +98,7 @@ and keeps running so the phone can find out why:
   - It checks that the flash driver's inner routines, and everything they
     call, run from RAM. While the chip erases or writes, it can't fetch code
     from flash, so a call out of RAM would crash in the middle of an erase.
-- **`test/test_pack.py`** feeds `pack.py`'s output, packetised the way the
+- **`common/test/test_pack.py`** feeds `pack.py`'s output, packetised the way the
   vendor app does it, to a model of the stock update code.
   - The good image must be accepted.
   - Any single flipped bit must be refused.
@@ -199,9 +203,10 @@ this repo.
 make TC32_HOME=/path/to/tc32 SDK=/path/to/sdk/tlsr8232          # _build/dumper.bin
 make check TC32_HOME=/path/to/tc32 SDK=/path/to/sdk/tlsr8232    # static checks
 make test                                                       # power-cut simulation
-python test/test_pack.py _build/dumper.bin
-python pack.py _build/dumper.bin dumper_ota.bin                 # ready to send
+python ../common/test/test_pack.py _build/dumper.bin
+python ../common/pack.py _build/dumper.bin dumper_ota.bin       # ready to send
 ```
 
-The output is git-ignored. Dumps of the stock firmware are vendor code and
-never go in this repo.
+The output is git-ignored. Raw flash dumps hold the watch's address and its
+owner's data and never go in this repo; the cleaned stock firmware is in
+`firmware/stock`.
