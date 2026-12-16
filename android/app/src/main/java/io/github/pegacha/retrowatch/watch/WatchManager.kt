@@ -23,8 +23,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Everything the UI shows about the watch. */
 data class WatchStatus(
@@ -170,19 +172,22 @@ class WatchManager(
 
     /**
      * Sends a whole firmware update (see TelinkOta). Everything else the app would send waits
-     * until it's over. The watch restarts at the end, pass or fail, so the next connection reads
+     * until it's over, and the update itself waits for [waitForSettledLink] first. Once every
+     * packet is out the watch restarts, possibly into new firmware, so the next connection reads
      * its services afresh. Returns null when every packet went out, or why it stopped.
      */
     suspend fun sendFirmwareUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): String? {
         if (!isConnected) return "not connected"
         _status.update { it.copy(updating = true) }
         try {
-            connection.refreshServicesOnNextConnection()
+            waitForSettledLink()?.let { return it }
             // The vendor app's closing 02 FF follows the end packet, which has already restarted
             // the watch; it's sent like the vendor app sends it, and its fate doesn't matter.
             val finish = packets.lastOrNull()?.takeIf { it.contentEquals(TelinkOta.FINISH) }
             val stopped = connection.writeUpdate(if (finish != null) packets.dropLast(1) else packets, onProgress)
-            if (stopped != null || finish == null) return stopped
+            if (stopped != null) return stopped
+            connection.refreshServicesOnNextConnection()
+            if (finish == null) return null
             connection.writeUpdate(listOf(finish)) {}
             onProgress(packets.size)
             return null
@@ -201,8 +206,42 @@ class WatchManager(
     suspend fun cancelWatchUpdate(): String? {
         if (!isConnected) return "not connected"
         if (_status.value.updating) return "a transfer is still running"
-        connection.refreshServicesOnNextConnection()
-        return connection.writeUpdate(listOf(TelinkOta.endPacket(0))) {}
+        _status.update { it.copy(updating = true) }
+        try {
+            waitForSettledLink()?.let { return it }
+            return connection.writeUpdate(listOf(TelinkOta.endPacket(0))) {}
+        } finally {
+            _status.update { it.copy(updating = false) }
+        }
+    }
+
+    /**
+     * Waits until the link runs at the watch's own slow setting, then for a quiet moment.
+     * The KW18 drops links it can't keep up with: most die while Android runs them at 7.5 ms to
+     * read the services, and links that reach the watch's 62.5 ms request stay up. Call with
+     * [WatchStatus.updating] set, so nothing else is sent meanwhile. Returns null when settled,
+     * or why not.
+     */
+    private suspend fun waitForSettledLink(): String? {
+        connection.log.add("Update: waiting for the watch's slow link setting")
+        val settled = withTimeoutOrNull(SETTLE_TIMEOUT_MS) {
+            connection.linkSettings.first { it != null && it.intervalMs >= SETTLED_INTERVAL_MS }
+        }
+        if (settled == null) {
+            val last = connection.linkSettings.value
+            return if (last == null) {
+                "Android never reported the link's settings; reconnect and try again"
+            } else {
+                "the link stayed at %.2f ms instead of the watch's slower setting; reconnect and try again".format(last.intervalMs)
+            }
+        }
+        delay(QUIET_PAUSE_MS)
+        val now = connection.linkSettings.value
+        if (!isConnected || now == null || now.intervalMs < SETTLED_INTERVAL_MS) {
+            return "the link changed while waiting for it to settle; try again"
+        }
+        connection.log.add("Update: link settled at %.2f ms, latency %d".format(settled.intervalMs, settled.latency))
+        return null
     }
 
     private fun send(packets: List<ByteArray>) {
@@ -245,5 +284,10 @@ class WatchManager(
     private companion object {
         const val TAG = "WatchManager"
         const val COMMAND_SPACING_MS = 500L
+        /** The watch asks for 62.5 ms; Android's own settings are 30 ms or less. */
+        const val SETTLED_INTERVAL_MS = 50.0
+        const val SETTLE_TIMEOUT_MS = 30_000L
+        /** Lets the replies to the sync that follows each connection come in first. */
+        const val QUIET_PAUSE_MS = 3_000L
     }
 }

@@ -170,7 +170,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
             }
 
             val packets = TelinkOta.allPackets(image.bytes())
-            _state.update { it.copy(transfer = Transfer(0, packets.size)) }
+            _state.update { it.copy(transfer = Transfer(0, packets.size, message = SETTLING)) }
             val startedAt = System.currentTimeMillis()
             val stopped = watchManager.sendFirmwareUpdate(packets) { count ->
                 _state.update { it.copy(transfer = Transfer(count, packets.size)) }
@@ -180,8 +180,8 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
                 "All sent in $seconds s. The watch checks the image and restarts: into the new firmware if it checked out, " +
                     "into the old one if not. The app reconnects by itself."
             } else {
-                "Stopped after $seconds s: $stopped. The watch keeps the firmware it had; it gives up on the update and " +
-                    "restarts within about 30 s, and the app reconnects by itself."
+                "Stopped after $seconds s: $stopped. The watch keeps the firmware it had. If it stays on its update " +
+                    "screen, reconnect and use End a stuck update."
             }
             Log.i(TAG, "Transfer of ${packets.size} packets: ${stopped ?: "complete"}")
             _state.update { state -> state.copy(transfer = state.transfer?.copy(finished = true, message = message)) }
@@ -276,10 +276,10 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Restarts the dumper; once the stock firmware is restored, the watch comes back as itself. */
     /** Gets the watch out of an update that stopped part-way; see [WatchManager.cancelWatchUpdate]. */
     fun cancelWatchUpdate() {
         viewModelScope.launch {
+            _state.update { it.copy(transfer = Transfer(0, 0, message = SETTLING)) }
             val stopped = watchManager.cancelWatchUpdate()
             val message = if (stopped == null) {
                 "Sent the end of the update. The watch should restart within a few seconds with the firmware it had."
@@ -291,6 +291,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Restarts the dumper; once the stock firmware is restored, the watch comes back as itself. */
     fun restartWatch() = runCommand("Restart") {
         answerOf(dumper.reboot())
     }
@@ -382,6 +383,8 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
         private const val MAX_PIN_CHANGES = 40
         private const val MAX_IMAGE_FILE = 512 * 1024
         private const val DEFAULT_FLASH_SIZE = 512 * 1024
+        private const val SETTLING =
+            "Waiting for the link to settle on the watch's own slow setting (up to 30 s). Keep the phone near the watch."
 
         /** The SDK's default update area, 128 KB, less a little for its own bookkeeping. */
         private const val MAX_STOCK_UPDATE = 124 * 1024

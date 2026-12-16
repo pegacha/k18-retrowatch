@@ -36,6 +36,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 enum class ConnectionState { DISCONNECTED, BLUETOOTH_OFF, CONNECTING, READY }
 
+/** The connection parameters Android last reported for the link. */
+data class LinkSettings(val intervalMs: Double, val latency: Int, val timeoutMs: Int)
+
 /**
  * A GATT connection to one watch.
  *
@@ -63,6 +66,15 @@ class WatchConnection(
 
     /** Link events, readable on the phone. */
     val log = LinkLog()
+
+    private val _linkSettings = MutableStateFlow<LinkSettings?>(null)
+
+    /**
+     * The current link's connection parameters, or null until Android reports them. Android
+     * starts each link at 30 ms, runs it at 7.5 ms while it reads the watch's services, then
+     * takes the watch's own request (62.5 ms on the KW18).
+     */
+    val linkSettings: StateFlow<LinkSettings?> = _linkSettings.asStateFlow()
 
     private var gatt: BluetoothGatt? = null
     private val operationLock = Mutex()
@@ -157,6 +169,7 @@ class WatchConnection(
     /** Ends the current link and any planned reconnection, and reports [newState]. */
     private fun closeLink(newState: ConnectionState) {
         linkUp = false
+        _linkSettings.value = null
         reconnectJob?.cancel()
         reconnectJob = null
         gatt?.let { link ->
@@ -212,6 +225,8 @@ class WatchConnection(
                     val characteristic = gatt.getService(WatchUuids.TELINK_OTA_SERVICE)
                         ?.getCharacteristic(WatchUuids.TELINK_OTA_DATA)
                     if (characteristic == null) {
+                        // Android's saved list is out of date; the next connection reads it afresh.
+                        refreshServices = true
                         lastFailure = NO_UPDATE_SERVICE
                         return@runOperation false
                     }
@@ -387,6 +402,7 @@ class WatchConnection(
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     linkUp = true
+                    _linkSettings.value = null
                     _state.value = ConnectionState.CONNECTING
                     if (refreshServices) {
                         refreshServices = false
@@ -396,6 +412,7 @@ class WatchConnection(
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     linkUp = false
+                    _linkSettings.value = null
                     // 8 means the watch went silent; 19 means it ended the connection itself.
                     lastFailure = "the link dropped (Android status $status)"
                     finishOperation(null)
@@ -463,8 +480,10 @@ class WatchConnection(
                 "Connection parameters: interval %.2f ms, latency %d, timeout %d ms (status %d)"
                     .format(interval * 1.25, latency, timeout * 10, status),
             )
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                _linkSettings.value = LinkSettings(interval * 1.25, latency, timeout * 10)
+            }
         }
-
 
         // Android 13+ delivers the value as a parameter.
         override fun onCharacteristicRead(
