@@ -13,12 +13,15 @@ Custom firmware and an Android companion app for the KW18 retro smartwatch
 |---|---|
 | `tools/kw18tool/` | PC test console that talks to the watch over Bluetooth |
 | `tools/swsdump/` | reads the watch's flash over its SWS pin, with an M5StickS3 as the programmer |
-| `firmware/dumper/` | a small firmware sent through the watch's own update path: restores the stock firmware first, then offers the flash and board probes over Bluetooth. Tested off the watch only |
+| `firmware/dumper/` | a small firmware sent through the watch's own update path: restores the stock firmware first, then offers the flash and board probes over Bluetooth. Has run on the watch |
 | `tools/sync_wiki.py` | publishes the Obsidian notes to the GitHub wiki |
-| `firmware/` | custom firmware (not started yet) |
+| `firmware/retrowatch/` | RetroWatch, our own firmware: runs on trial until kept, then takes its own updates. Not yet run on the watch |
+| `firmware/common/` | code every image of ours shares: the restore, the update gate, the maintenance commands, packing and checks, with their power-cut tests |
+| `firmware/stock/` | the stock firmware 2806, cleaned of personal data, and packed for the update path |
+| `firmware/images/` | the packed images the app downloads: RetroWatch, the dumper (and the stock one from `firmware/stock/`) |
 | `android/` | RetroWatch Android app (Kotlin, Jetpack Compose). `protocol/` is a plain Kotlin module with the watch protocol and its tests |
 
-Not in git (see `.gitignore`): Ghidra, jadx, the vendor APK and its decompiled sources, and flash dumps (`backup/`, `*.bin`): they hold the vendor's firmware.
+Not in git (see `.gitignore`): Ghidra, jadx, the vendor APK and its decompiled sources, and flash dumps (`backup/`, `*.bin`, apart from the images above): they hold the watch's address and its owner's data.
 
 ## PC test tool
 

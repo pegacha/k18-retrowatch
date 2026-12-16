@@ -9,12 +9,15 @@ tools/jadx/
 
 # Vendor material: large and not ours to redistribute.
 # Raw flash dumps also hold the watch's address and its owner's data, so they stay private.
-# The exceptions are the cleaned stock image and its update image in firmware/stock (see its README).
+# The exceptions are the cleaned stock image and its update image in firmware/stock (see its README),
+# and our own packed images in firmware/images.
 backup/
 *.bin
 !tools/swsdump/swsdump_sticks3.merged.bin
 !firmware/stock/kw18-stock-2806.bin
 !firmware/stock/kw18-stock-2806-update.bin
+# Our own images, packed with a blank identity block, for the app to download.
+!firmware/images/*.bin
 # Its hash and source are recorded in the Obsidian notes.
 vendor_apk/
 decompiled/

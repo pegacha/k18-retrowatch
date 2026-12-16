@@ -201,7 +201,8 @@ private fun SendImageSection(title: String, intro: String, status: WatchStatus, 
 
     Section(title = title, icon = R.drawable.ic_update) {
         Text(intro)
-        OutlinedButton(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Choose image file") }
+        ProjectImagesPicker(state.projectImages, viewModel)
+        OutlinedButton(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Or choose an image file") }
         state.chosen?.let { chosen ->
             InfoRow("File", chosen.name)
             chosen.image?.let { InfoRow("Size", "${it.size} bytes") }
@@ -221,6 +222,33 @@ private fun SendImageSection(title: String, intro: String, status: WatchStatus, 
             },
             onDismiss = { confirming = false },
         )
+    }
+}
+
+/** The images the project publishes on GitHub: RetroWatch, the stock firmware and the dumper. */
+@Composable
+private fun ProjectImagesPicker(images: ProjectImages, viewModel: FirmwareViewModel) {
+    Text("From the project on GitHub", style = MaterialTheme.typography.titleSmall)
+    when {
+        images.loading -> Text("Reading the list…", style = MaterialTheme.typography.bodySmall)
+        images.entries.isEmpty() -> {
+            images.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            OutlinedButton(onClick = viewModel::loadProjectImages) { Text("Try again") }
+        }
+        else -> {
+            images.entries.forEach { entry ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.label)
+                        Text("%.1f KB".format(entry.size / 1024.0), style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(onClick = { viewModel.downloadProjectImage(entry) }, enabled = images.downloading == null) {
+                        Text(if (images.downloading == entry) "Downloading…" else "Use")
+                    }
+                }
+            }
+            images.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
     }
 }
 

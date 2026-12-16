@@ -30,7 +30,7 @@ What it does so far:
 ## Installing, keeping, going back
 
 The first RetroWatch goes in through the stock firmware's own update, from
-the app's firmware screen. The stock update writes the new image into the
+the app's firmware screen, which downloads it from `firmware/images`. The stock update writes the new image into the
 second bank (`0x20000`), marks it valid and zeroes the stock image's boot
 flag. The boot ROM then starts it.
 
@@ -177,4 +177,5 @@ python3 ../common/pack.py _build/retrowatch.bin retrowatch-update.bin
 ```
 
 The app fills in the identity block (the watch's address and device info)
-when it sends the packed image.
+when it sends the packed image. The published build is in `firmware/images`, where the
+app downloads it from; see the README there.

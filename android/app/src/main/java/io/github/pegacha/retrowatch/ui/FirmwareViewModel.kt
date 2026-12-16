@@ -12,7 +12,10 @@ import io.github.pegacha.retrowatch.RetroWatchApplication
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.firmware.DumperAnswer
 import io.github.pegacha.retrowatch.firmware.DumperClient
+import io.github.pegacha.retrowatch.firmware.FirmwareDownloads
 import io.github.pegacha.retrowatch.firmware.FlashReadException
+import io.github.pegacha.retrowatch.protocol.CatalogEntry
+import io.github.pegacha.retrowatch.protocol.CatalogMismatchException
 import io.github.pegacha.retrowatch.protocol.DumperCommands
 import io.github.pegacha.retrowatch.protocol.DumperReply
 import io.github.pegacha.retrowatch.protocol.FirmwareImage
@@ -58,8 +61,18 @@ data class FlashDump(
     val error: String? = null,
 )
 
+/** The project's published images, as the screen offers them. */
+data class ProjectImages(
+    val entries: List<CatalogEntry> = emptyList(),
+    val loading: Boolean = false,
+    /** The entry being downloaded. */
+    val downloading: CatalogEntry? = null,
+    val error: String? = null,
+)
+
 data class FirmwareUiState(
     val chosen: ChosenImage? = null,
+    val projectImages: ProjectImages = ProjectImages(),
     val transfer: Transfer? = null,
     val dumperStatus: DumperReply.Status? = null,
     val chipIds: DumperReply.ChipIds? = null,
@@ -84,6 +97,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
 
     private val watchManager = (application as RetroWatchApplication).watchManager
     private val dumper = DumperClient(watchManager)
+    private val downloads = FirmwareDownloads()
 
     val watchStatus: StateFlow<WatchStatus> = watchManager.status
 
@@ -96,6 +110,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
     private var lastLevels: List<Int>? = null
 
     init {
+        loadProjectImages()
         // Each time the dumper comes up, find out how its restore went.
         viewModelScope.launch {
             watchManager.status.map { it.runningOurFirmware }.distinctUntilChanged().collect { running ->
@@ -127,6 +142,38 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
                 ChosenImage(name, image = null, problem = "Couldn't read the file: ${e.message}")
             }
             _state.update { it.copy(chosen = chosen, transfer = null) }
+        }
+    }
+
+    /** Reads the list of images the project publishes on GitHub. */
+    fun loadProjectImages() {
+        _state.update { it.copy(projectImages = it.projectImages.copy(loading = true, error = null)) }
+        viewModelScope.launch {
+            val images = try {
+                ProjectImages(entries = downloads.catalog())
+            } catch (e: IOException) {
+                ProjectImages(error = "Couldn't read the project's image list: ${e.message}")
+            }
+            _state.update { it.copy(projectImages = images) }
+        }
+    }
+
+    /** Downloads one of the project's images and makes it the chosen image, checked like a picked file. */
+    fun downloadProjectImage(entry: CatalogEntry) {
+        if (_state.value.projectImages.downloading != null) return
+        _state.update { it.copy(projectImages = it.projectImages.copy(downloading = entry, error = null)) }
+        viewModelScope.launch {
+            val name = "${entry.label} (from the project)"
+            val chosen = try {
+                ChosenImage(name, downloads.image(entry), problem = null)
+            } catch (e: CatalogMismatchException) {
+                ChosenImage(name, image = null, problem = e.message)
+            } catch (e: IOException) {
+                ChosenImage(name, image = null, problem = "Couldn't download it: ${e.message}")
+            }
+            _state.update {
+                it.copy(chosen = chosen, transfer = null, projectImages = it.projectImages.copy(downloading = null))
+            }
         }
     }
 

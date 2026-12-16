@@ -5,15 +5,20 @@ package io.github.pegacha.retrowatch.protocol
  * The app keeps supporting the stock firmware; features only our firmware has are offered only
  * when it runs.
  */
-enum class WatchFirmware(val label: String) {
+enum class WatchFirmware(
+    /** In a sentence: "running the stock firmware 2806". */
+    val label: String,
+    /** As a heading or a choice. */
+    val title: String,
+) {
     /** The watch maker's firmware: versions in the thousands (2806 on the KW18 we have). */
-    STOCK("stock firmware"),
+    STOCK("stock firmware", "Stock firmware"),
 
     /** Our dumper (firmware/dumper): reports version [DUMPER_VERSION]. */
-    DUMPER("our dumper"),
+    DUMPER("our dumper", "Dumper"),
 
     /** Our own watch firmware (firmware/retrowatch): any other version below [OUR_VERSION_LIMIT]. */
-    RETROWATCH("RetroWatch");
+    RETROWATCH("RetroWatch", "RetroWatch");
 
     /** Our images answer the maintenance commands ([DumperCommands]): restore status, flash reads, restart. */
     val isOurs: Boolean get() = this != STOCK
