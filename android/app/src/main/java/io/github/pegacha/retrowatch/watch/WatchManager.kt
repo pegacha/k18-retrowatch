@@ -213,6 +213,9 @@ class WatchManager(
         scope.launch { connection.write(packets) }
     }
 
+    /** Bluetooth events, newest last, for reading on the phone. */
+    val linkLog: StateFlow<List<String>> get() = connection.log.lines
+
     /** For long reads from the dumper. */
     fun requestFastConnection() = connection.requestFastConnection()
 

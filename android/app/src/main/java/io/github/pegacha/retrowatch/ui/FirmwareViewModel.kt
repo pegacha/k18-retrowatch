@@ -81,6 +81,8 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
 
     val watchStatus: StateFlow<WatchStatus> = watchManager.status
 
+    val linkLog: StateFlow<List<String>> = watchManager.linkLog
+
     private val _state = MutableStateFlow(FirmwareUiState())
     val state: StateFlow<FirmwareUiState> = _state.asStateFlow()
 

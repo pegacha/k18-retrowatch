@@ -61,6 +61,9 @@ class WatchConnection(
     /** Raw packets the watch sends on its notify characteristic. */
     val incomingPackets: SharedFlow<ByteArray> = _incomingPackets.asSharedFlow()
 
+    /** Link events, readable on the phone. */
+    val log = LinkLog()
+
     private var gatt: BluetoothGatt? = null
     private val operationLock = Mutex()
 
@@ -77,6 +80,10 @@ class WatchConnection(
 
     @Volatile
     private var pendingOperation: CompletableDeferred<ByteArray?>? = null
+
+    /** Android's reason for refusing the last write, on Android 13 and later. */
+    @Volatile
+    private var refusalCode: Int? = null
 
     /** Why the last GATT operation failed, for reporting. */
     @Volatile
@@ -99,11 +106,11 @@ class WatchConnection(
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
-                    Log.i(TAG, "Bluetooth switched off")
+                    logEvent("Bluetooth switched off")
                     closeLink(ConnectionState.BLUETOOTH_OFF)
                 }
                 BluetoothAdapter.STATE_ON -> {
-                    Log.i(TAG, "Bluetooth switched on")
+                    logEvent("Bluetooth switched on")
                     failedAttempts = 0
                     address?.let { openConnection(it, autoConnect = false) }
                 }
@@ -196,24 +203,33 @@ class WatchConnection(
      * stopped, as when the watch restarts.
      */
     suspend fun writeUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): String? {
+        val startedAt = System.currentTimeMillis()
+        logEvent("Update: sending ${packets.size} packet(s)")
         packets.forEachIndexed { index, packet ->
             var attempt = 0
             while (true) {
                 val written = runOperation(gatt) { gatt ->
                     val characteristic = gatt.getService(WatchUuids.TELINK_OTA_SERVICE)
                         ?.getCharacteristic(WatchUuids.TELINK_OTA_DATA)
-                        ?: return@runOperation false
+                    if (characteristic == null) {
+                        lastFailure = NO_UPDATE_SERVICE
+                        return@runOperation false
+                    }
                     writeCharacteristic(gatt, characteristic, packet)
                 }
                 if (written != null) break
                 val reason = lastFailure ?: "unknown"
-                Log.w(TAG, "Update packet ${index + 1} of ${packets.size}: $reason (try ${attempt + 1})")
+                logEvent("Update: packet ${index + 1} of ${packets.size} not sent: $reason (try ${attempt + 1})")
                 if (reason != REFUSED || ++attempt >= WRITE_ATTEMPTS || !linkUp) {
                     return "packet ${index + 1} of ${packets.size}: $reason"
                 }
                 delay(RETRY_DELAY_MS)
             }
-            onProgress(index + 1)
+            val sent = index + 1
+            if (sent % PROGRESS_LOG_EVERY == 0 || sent == packets.size) {
+                logEvent("Update: $sent of ${packets.size} sent after ${System.currentTimeMillis() - startedAt} ms")
+            }
+            onProgress(sent)
             delay(if (index == 0 && packets.size > 1) START_PAUSE_MS else PACKET_PAUSE_MS)
         }
         return null
@@ -267,6 +283,8 @@ class WatchConnection(
         pendingOperation = result
 
         // Android throws if its Bluetooth service stopped meanwhile, as when Bluetooth is switched off.
+        lastFailure = null
+        refusalCode = null
         val started = try {
             start(currentGatt)
         } catch (e: RuntimeException) {
@@ -275,7 +293,8 @@ class WatchConnection(
         }
         if (!started) {
             pendingOperation = null
-                lastFailure = REFUSED
+            if (lastFailure == null) lastFailure = REFUSED
+            refusalCode?.let { logEvent("Android refused the write: code $it") }
             return@withLock null
         }
 
@@ -284,6 +303,11 @@ class WatchConnection(
         if (value == null && lastFailure == null) lastFailure = if (linkUp) "no confirmation from Android" else "the link dropped"
         pendingOperation = null
         value
+    }
+
+    private fun logEvent(event: String) {
+        Log.i(TAG, event)
+        log.add(event)
     }
 
     private fun finishOperation(value: ByteArray?) {
@@ -302,7 +326,10 @@ class WatchConnection(
     ): Boolean {
         val writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeCharacteristic(characteristic, value, writeType) == BluetoothGatt.GATT_SUCCESS
+            // Android 13+ says why it refuses: 201 means busy, 200 not allowed.
+            val code = gatt.writeCharacteristic(characteristic, value, writeType)
+            if (code != BluetoothGatt.GATT_SUCCESS) refusalCode = code
+            code == BluetoothGatt.GATT_SUCCESS
         } else {
             characteristic.writeType = writeType
             characteristic.value = value
@@ -351,7 +378,12 @@ class WatchConnection(
     private val gattCallback = object : BluetoothGattCallback() {
 
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-            Log.i(TAG, "Connection state $newState (status $status)")
+            val stateName = when (newState) {
+                BluetoothProfile.STATE_CONNECTED -> "up"
+                BluetoothProfile.STATE_DISCONNECTED -> "down"
+                else -> "state $newState"
+            }
+            logEvent("Link $stateName (Android status $status)")
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     linkUp = true
@@ -383,10 +415,12 @@ class WatchConnection(
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                Log.w(TAG, "Service discovery failed: $status")
+                logEvent("Service discovery failed: status $status")
                 gatt.disconnect()
                 return
             }
+            val hasUpdateService = gatt.getService(WatchUuids.TELINK_OTA_SERVICE) != null
+            logEvent("Services found: ${gatt.services.size}, update service ${if (hasUpdateService) "present" else "missing"}")
             scope.launch {
                 if (enableNotifications(gatt)) {
                     failedAttempts = 0
@@ -408,8 +442,27 @@ class WatchConnection(
             status: Int,
         ) {
             val written = status == BluetoothGatt.GATT_SUCCESS || status == BluetoothGatt.GATT_CONNECTION_CONGESTED
-            if (!written) lastFailure = "Android reported status $status"
+            if (!written) {
+                lastFailure = "Android reported status $status"
+                logEvent("Write confirmed with status $status")
+            }
             finishOperation(if (written) ByteArray(0) else null)
+        }
+
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            logEvent("MTU $mtu (status $status)")
+        }
+
+        /**
+         * Hidden in the SDK, but Android calls it whenever the connection parameters change, as
+         * when the watch asks for different ones. Interval in 1.25 ms units, timeout in 10 ms.
+         */
+        @Suppress("unused")
+        fun onConnectionUpdated(gatt: BluetoothGatt, interval: Int, latency: Int, timeout: Int, status: Int) {
+            logEvent(
+                "Connection parameters: interval %.2f ms, latency %d, timeout %d ms (status %d)"
+                    .format(interval * 1.25, latency, timeout * 10, status),
+            )
         }
 
 
@@ -474,6 +527,8 @@ class WatchConnection(
         const val TAG = "WatchConnection"
         const val OPERATION_TIMEOUT_MS = 5_000L
         const val REFUSED = "Android refused to start the write"
+        const val NO_UPDATE_SERVICE = "Android's service list has no update service; reconnect and try again"
+        const val PROGRESS_LOG_EVERY = 32
         /** The vendor app's waits: after the start packet, and between packets. */
         const val START_PAUSE_MS = 3_000L
         const val PACKET_PAUSE_MS = 1L

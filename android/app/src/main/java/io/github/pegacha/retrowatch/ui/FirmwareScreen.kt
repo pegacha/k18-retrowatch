@@ -1,5 +1,7 @@
 package io.github.pegacha.retrowatch.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -55,6 +57,7 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
     BackHandler(onBack = onBack)
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val linkLog by viewModel.linkLog.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -97,9 +100,38 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
                     viewModel = viewModel,
                 )
             }
+            LinkLogSection(linkLog)
         }
     }
 }
+
+/** The latest Bluetooth events, to copy and pass on when something goes wrong. */
+@Composable
+private fun LinkLogSection(lines: List<String>) {
+    val context = LocalContext.current
+    Section(title = "Bluetooth log", icon = R.drawable.ic_update) {
+        Text(
+            "Link changes, connection settings and transfer progress since the app started. " +
+                "Copy it after a failed send.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        OutlinedButton(onClick = { copyToClipboard(context, lines.joinToString("\n")) }, enabled = lines.isNotEmpty()) {
+            Text("Copy log")
+        }
+        Text(
+            lines.takeLast(SHOWN_LOG_LINES).joinToString("\n").ifEmpty { "Nothing yet." },
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText("RetroWatch Bluetooth log", text))
+}
+
+private const val SHOWN_LOG_LINES = 30
 
 @Composable
 private fun WatchFirmwareSection(status: WatchStatus, state: FirmwareUiState, onCancelUpdate: () -> Unit) {
