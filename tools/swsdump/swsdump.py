@@ -17,7 +17,7 @@ import time
 FLASH_SIZE = 0x80000  # TLSR8232F512: 512 KB
 CHUNK_SIZE = 256
 MAX_READS_PER_CHUNK = 10
-FIRMWARE_VERSION = "swsdump-sticks3 3"
+FIRMWARE_VERSION = "swsdump-sticks3 4"
 
 COMMAND_TIMEOUT_S = 5
 CONNECT_TIMEOUT_S = 15  # longest silence while connecting; it reports every 2 s
@@ -80,6 +80,18 @@ class Programmer:
         if int(reply_address, 16) != address or len(data) != length:
             raise ProgrammerError(f"bad reply to read at {address:06X}")
         return data
+
+    def erase_sector(self, address):
+        """Erases the 4 KB sector at address."""
+        reply = self.command(f"erase {address:x}")
+        if int(reply, 16) != address:
+            raise ProgrammerError(f"bad reply to erase at {address:06X}")
+
+    def program(self, address, data):
+        """Programs 1-256 bytes inside one erased 256-byte page."""
+        reply = self.command(f"write {address:x} {data.hex()}")
+        if int(reply, 16) != address:
+            raise ProgrammerError(f"bad reply to write at {address:06X}")
 
     def probe(self):
         """Prints a raw view of the SWS line (the firmware's lines start with #)."""

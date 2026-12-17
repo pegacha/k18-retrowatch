@@ -1,14 +1,78 @@
-# swsdump: back up the watch's flash with an M5StickS3
+# swsdump: the watch's flash over SWS, with an M5StickS3
 
-Reads the TLSR8232's whole flash (512 KB) over its SWS debug pin, using an
-M5StickS3 as the programmer. It only reads: the firmware has no flash erase
-or write command, and it writes only the few chip registers it needs to halt
-the CPU and run the flash's SPI bus.
+Reads, and when asked writes, the TLSR8232's whole flash (512 KB) over its SWS
+debug pin, using an M5StickS3 as the programmer. `swsdump.py` only reads.
+`swsflash.py` puts RetroWatch back on a watch that can't take an update over
+Bluetooth. The StickS3 firmware sends the flash only read, status, write
+enable, 4 KB sector erase and page program: never a status-register write
+(the protection bits) or a whole-chip erase.
 
-**Status: not working yet.** On the first try (2026-12-14) the KW18's SWS line
-sat at 0 V and the chip never answered, though the wiring checked out. The
-stock firmware probably takes the pin over; wiring the reset line (below) is
-the next thing to try. Details are on the wiki's Firmware Backup page.
+**Status: not proven on the watch yet.** On the first try (2026-12-14), with
+the stock firmware, the KW18's SWS line sat at 0 V and the chip never
+answered. RetroWatch is easier: it never sleeps and leaves the SWS pin to the
+SWS hardware (it only reads the button on it). Details are on the wiki's
+Firmware Backup page.
+
+## Putting RetroWatch back on
+
+For a KW18 stuck on a RetroWatch that can't take updates (RetroWatch 13 is,
+see `firmware/retrowatch/README.md`, Risks). It writes the flash the watch
+would have if the stock firmware had just installed the newest RetroWatch: the
+watch's original dump, with RetroWatch in the second bank and the stock
+image's marker zeroed. RetroWatch then starts on trial, so a restart brings
+the stock firmware back until the app keeps RetroWatch. That flash is tested
+on the original dump, with every power cut, by `make test-kw18` in
+`firmware/common`.
+
+You need:
+- a Windows PC with Python 3 on the PATH (python.org, tick "Add to PATH");
+- the M5StickS3 and its USB-C cable;
+- the watch's original dump, `kw18-flash-20261216-1934.bin` (SHA-256
+  `7534b176…54ba61`), copied to the PC's Downloads or Desktop folder. It's
+  private, so it isn't in this repo;
+- the watch opened, with a thin wire soldered to its SWS pad and one to GND.
+
+Steps:
+1. Charge the watch first: it runs on its own battery throughout.
+2. Wire it as below: G1 to SWS, GND to GND. Nothing else is needed. G10 to
+   RESETB is optional.
+3. Plug the StickS3 into the PC.
+4. In PowerShell, run:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/pegacha/kw18-retrowatch/main/tools/swsdump/flash.ps1 | iex
+   ```
+
+   It always fetches the newest version, and so does a saved copy of
+   `flash.ps1`: run as a file, it updates itself first. It downloads the tools
+   and the catalog's RetroWatch image into `%USERPROFILE%\kw18-flash`, finds
+   the dump by its SHA-256, and flashes the StickS3 if it doesn't already run
+   version 4. For that it may ask you to hold the StickS3's side button for
+   2 s (green LED blinks) and then press it once.
+5. It connects, saves the watch's flash as it is now
+   (`kw18-flash-before-sws-*.bin`), shows how many sectors differ and waits
+   for Enter. Ctrl+C there stops it without writing anything.
+6. After Enter, it writes (a few minutes), reads the whole flash back, checks
+   that it matches exactly, and restarts the watch. Don't press the watch's
+   button meanwhile: it's on the SWS pin.
+7. The watch starts RetroWatch on trial. Open the app, let it connect, and
+   keep RetroWatch on the firmware screen. Then the wires can come off.
+
+If it stops, leave the wires on and run the same line again: it reads the
+flash afresh and carries on with what still differs. The order it writes in
+keeps a complete image bootable after every single erase or program, so even
+a watch that loses power halfway starts something:
+1. RetroWatch into the second bank, with its boot flag blank. The watch still
+   boots what it had.
+2. That flag set. Both banks are bootable, and the ROM still picks bank 0.
+3. Bank 0's marker zeroed. From here the ROM starts the new RetroWatch.
+4. The stock firmware into bank 0, the sector with the marker last.
+5. The rest of the flash, as in the dump.
+
+`test_swsflash.py` checks this against a simulated StickS3. It stops the run
+at each of the ~800 erases and programs, runs again, and checks that it
+finishes. If it doesn't connect, the script probes the SWS line; send its
+output.
 
 ## Wiring
 
@@ -21,8 +85,9 @@ Two wires, from the StickS3's Hat header (the 16-pin header on top):
 | GND (header pin 1) | GND (the board's -5V pad is probably ground: check with a meter) |
 | **G1** (header pin 7) | **SWS, chip pin 1** |
 
-- Pin 1 is the corner next to the dot on the chip. The board has no SWS pad, so
-  solder a thin wire to the pin or to a via that leads to it.
+- The board has an SWS test pad next to a GND pad. Otherwise, pin 1 is the
+  corner next to the dot on the chip: solder a thin wire to the pin or to a
+  via that leads to it.
 - A 330 Ω to 1 kΩ resistor in series with SWS is safer, in case the watch's
   firmware drives that pin, but it isn't required: the StickS3 drives G1 at its
   weakest strength. Without one, don't leave the wire on while the watch runs
@@ -34,7 +99,7 @@ Two wires, from the StickS3's Hat header (the 16-pin header on top):
   StickS3 reset the watch. Without it, the StickS3 keeps trying until it
   catches the watch awake. Pressing the watch's button helps.
 
-## Everything in one go
+## Dumping in one go
 
 On a Windows PC with Python 3, wire the StickS3 to the watch, plug it in, and
 run this in PowerShell:
@@ -108,6 +173,8 @@ Any serial terminal works. Send one command per line:
 | `id` | reads the chip ID |
 | `flashid` | reads the flash's JEDEC ID |
 | `read ADDR LEN` | reads LEN (1-256) bytes at hex address ADDR |
+| `erase ADDR` | erases the 4 KB sector at hex address ADDR |
+| `write ADDR HEX` | programs 1-256 bytes inside one erased 256-byte page |
 | `unit NS` | sets the short pulse length, default 400 ns |
 | `speed N` | sets the chip's reply speed register (2-126) |
 | `run` | lets the watch's CPU run again |

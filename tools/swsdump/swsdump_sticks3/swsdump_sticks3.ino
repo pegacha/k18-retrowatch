@@ -1,10 +1,12 @@
-// SWS flash reader for Telink TLSR8232 chips, running on an M5StickS3.
+// SWS flash tool for Telink TLSR8232 chips, running on an M5StickS3.
 //
 // The StickS3 talks to the watch's SWS (single wire slave) debug pin and
-// reads its flash. A PC script (../swsdump.py) sends commands over USB and
-// saves what comes back. This firmware can only read the watch's flash: it
-// never sends a flash erase or write command, and it only writes the few
-// chip registers needed to halt the CPU and drive the flash's SPI bus.
+// reads its flash, and on request erases and programs it. PC scripts
+// (../swsdump.py reads, ../swsflash.py writes) send commands over USB.
+// It only writes the few chip registers needed to halt the CPU and drive
+// the flash's SPI bus. The flash commands it sends are read, read ID, read
+// status, write enable, 4 KB sector erase and page program: never a
+// status-register write (the protection bits) or a whole-chip erase.
 //
 // Wiring:
 //   GND        -> watch GND
@@ -31,6 +33,9 @@
 //   id                 read the chip ID (0x5316 for the TLSR8232)
 //   flashid            read the flash's JEDEC ID
 //   read ADDR LEN      read LEN (1-256) flash bytes from hex address ADDR
+//   erase ADDR         erase the 4 KB flash sector at hex address ADDR
+//   write ADDR HEX     program 1-256 bytes (as hex) at ADDR, inside one
+//                      256-byte page; the page must have been erased
 //   unit NS            set the length of a short pulse, in nanoseconds
 //   speed N            set the chip's reply speed register (2-126)
 //   probe              watch the SWS line, then show the raw reply to an ID read
@@ -55,7 +60,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "swsdump-sticks3 3";
+constexpr char kVersion[] = "swsdump-sticks3 4";
 
 constexpr gpio_num_t kSwsPin = GPIO_NUM_1;  // Hat header
 constexpr gpio_num_t kResetPin = GPIO_NUM_10;  // Grove, white wire
@@ -75,6 +80,15 @@ constexpr uint16_t kExpectedChipId = 0x5316;  // TLSR8232
 
 constexpr uint8_t kFlashRead = 0x03;
 constexpr uint8_t kFlashReadId = 0x9F;
+constexpr uint8_t kFlashReadStatus = 0x05;  // bit 0: busy
+constexpr uint8_t kFlashWriteEnable = 0x06;
+constexpr uint8_t kFlashSectorErase = 0x20;  // 4 KB
+constexpr uint8_t kFlashPageProgram = 0x02;  // up to 256 bytes, inside one page
+
+constexpr uint32_t kSectorSize = 0x1000;
+constexpr uint32_t kPageSize = 0x100;
+constexpr uint32_t kEraseTimeoutMs = 1000;   // datasheets give 300 ms at most
+constexpr uint32_t kProgramTimeoutMs = 50;   // and 5 ms
 
 constexpr uint16_t kCommandWord = 0x100;
 constexpr uint8_t kStartTransfer = 0x5A;
@@ -83,6 +97,7 @@ constexpr uint8_t kWriteFlag = 0x00;
 constexpr uint8_t kReadFlag = 0x80;
 
 constexpr size_t kMaxReadLength = 256;
+constexpr size_t kMaxLineLength = 600;  // a write: address and 256 bytes as hex
 constexpr uint32_t kConnectTimeoutMs = 30000;
 constexpr uint32_t kProgressIntervalMs = 2000;
 constexpr uint32_t kFlashSize = 0x80000;  // TLSR8232F512, for the progress bar
@@ -324,8 +339,7 @@ void stopWatchdog() {
 }
 
 // ---------------------------------------------------------------------------
-// Flash access, through the chip's own SPI controller. Only the read and
-// read-ID commands exist here.
+// Flash access, through the chip's own SPI controller.
 
 void selectFlash(bool selected) {
   writeRegister(kRegSpiControl, selected ? 0x00 : 0x01);
@@ -335,7 +349,7 @@ void selectFlash(bool selected) {
 // `length` bytes.
 bool runFlashCommand(uint8_t command, bool withAddress, uint32_t address, uint8_t* data,
                      size_t length) {
-  if (command != kFlashRead && command != kFlashReadId) {
+  if (command != kFlashRead && command != kFlashReadId && command != kFlashReadStatus) {
     return false;
   }
   selectFlash(true);
@@ -356,6 +370,45 @@ bool runFlashCommand(uint8_t command, bool withAddress, uint32_t address, uint8_
   writeRegister(kRegSwsMode, 0x00);
   selectFlash(false);
   return ok;
+}
+
+// Waits until the flash has finished an erase or a program.
+bool waitWhileFlashBusy(uint32_t timeoutMs) {
+  uint32_t start = millis();
+  while (millis() - start < timeoutMs) {
+    uint8_t status = 0;
+    if (runFlashCommand(kFlashReadStatus, false, 0, &status, 1) && (status & 0x01) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void sendFlashCommandByte(uint8_t command) {
+  selectFlash(true);
+  writeRegister(kRegSpiData, command);
+  selectFlash(false);
+}
+
+// Erases a sector or programs a page: write enable, the command with its
+// address and data, then a wait until the flash is done. Only these two
+// write commands exist here.
+bool runFlashWrite(uint8_t command, uint32_t address, const uint8_t* data, size_t length,
+                   uint32_t timeoutMs) {
+  if (command != kFlashSectorErase && command != kFlashPageProgram) {
+    return false;
+  }
+  sendFlashCommandByte(kFlashWriteEnable);
+  selectFlash(true);
+  writeRegister(kRegSpiData, command);
+  writeRegister(kRegSpiData, (address >> 16) & 0xFF);
+  writeRegister(kRegSpiData, (address >> 8) & 0xFF);
+  writeRegister(kRegSpiData, address & 0xFF);
+  for (size_t i = 0; i < length; ++i) {
+    writeRegister(kRegSpiData, data[i]);
+  }
+  selectFlash(false);  // the flash starts the erase or program here
+  return waitWhileFlashBusy(timeoutMs);
 }
 
 // ---------------------------------------------------------------------------
@@ -602,6 +655,53 @@ void readFlashCommand(const char* arguments) {
   }
 }
 
+void eraseCommand(const char* arguments) {
+  unsigned long address = 0;
+  if (sscanf(arguments, "%lx", &address) != 1 || address % kSectorSize != 0 ||
+      address >= kFlashSize) {
+    Serial.println("ERR usage: erase ADDR, with ADDR a 4 KB sector inside the flash");
+    return;
+  }
+  char detail[32];
+  snprintf(detail, sizeof(detail), "Erasing\n%06lX", address);
+  showStatus("Writing", detail);
+  if (!runFlashWrite(kFlashSectorErase, address, nullptr, 0, kEraseTimeoutMs)) {
+    Serial.println("ERR the erase didn't finish");
+    return;
+  }
+  Serial.printf("OK %06lX\n", address);
+}
+
+void writeCommand(const char* arguments) {
+  unsigned long address = 0;
+  int consumed = 0;
+  if (sscanf(arguments, "%lx %n", &address, &consumed) != 1) {
+    Serial.println("ERR usage: write ADDR HEX");
+    return;
+  }
+  const char* hex = arguments + consumed;
+  size_t length = strlen(hex) / 2;
+  if (length == 0 || length > kPageSize || strlen(hex) % 2 != 0 ||
+      (address % kPageSize) + length > kPageSize || address + length > kFlashSize) {
+    Serial.println("ERR write 1-256 bytes inside one 256-byte page");
+    return;
+  }
+  uint8_t data[kPageSize];
+  for (size_t i = 0; i < length; ++i) {
+    unsigned int value = 0;
+    if (sscanf(hex + 2 * i, "%2x", &value) != 1) {
+      Serial.println("ERR bad hex");
+      return;
+    }
+    data[i] = value;
+  }
+  if (!runFlashWrite(kFlashPageProgram, address, data, length, kProgramTimeoutMs)) {
+    Serial.println("ERR the program didn't finish");
+    return;
+  }
+  Serial.printf("OK %06lX\n", address);
+}
+
 void readIdCommand() {
   uint16_t id;
   if (readChipId(&id)) {
@@ -661,6 +761,10 @@ void handleLine(const String& line) {
     readFlashIdCommand();
   } else if (command == "read") {
     readFlashCommand(arguments.c_str());
+  } else if (command == "erase") {
+    eraseCommand(arguments.c_str());
+  } else if (command == "write") {
+    writeCommand(arguments.c_str());
   } else if (command == "unit") {
     setUnitCommand(arguments.c_str());
   } else if (command == "speed") {
@@ -735,7 +839,7 @@ void loop() {
         handleLine(line);
         line = "";
       }
-    } else if (line.length() < 64) {
+    } else if (line.length() < kMaxLineLength) {
       line += c;
     }
   }

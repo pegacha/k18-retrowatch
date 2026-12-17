@@ -190,7 +190,8 @@ write flash, each with the callers allowed to start it.
   preparation all need the image on trial or kept. So an image stuck this
   way can't change its flash over Bluetooth at all: RetroWatch 13 on the
   KW18 is in exactly that state. Before rescue mode is relied on, it needs
-  a safe way to clear the bank the SDK will write to.
+  a safe way to clear the bank the SDK will write to. The way out for such a
+  watch is SWS: `tools/swsdump/README.md`, "Putting RetroWatch back on".
 - **A half-finished erase.** As with the dumper, a cell caught halfway
   through an erase could in theory read `0x4B`. The keep's rewrite of its
   own first sector and the go-back rewrite are the two short erases where
