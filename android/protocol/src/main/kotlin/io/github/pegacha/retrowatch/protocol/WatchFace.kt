@@ -17,6 +17,9 @@ object FaceCommands {
     /** The stock face 2's cyan, which the built-in face starts with. */
     const val DEFAULT_MAIN_COLOUR = 0x00FFF7
 
+    /** The built-in face's black background. */
+    const val DEFAULT_BACKGROUND = 0x000000
+
     /** Most colours one packet sets. */
     const val MAX_COLOURS = 4
 

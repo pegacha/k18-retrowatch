@@ -49,6 +49,8 @@ data class WatchSettings(
     val followSleepAsAndroid: Boolean = true,
     /** RetroWatch only: the face's main colour, RGB888. */
     val faceColour: Int = FaceCommands.DEFAULT_MAIN_COLOUR,
+    /** RetroWatch only: the face's background colour, RGB888. */
+    val faceBackground: Int = FaceCommands.DEFAULT_BACKGROUND,
 ) {
     /** The alarms the user sets here; the Sleep as Android slot is left out when it follows that app. */
     val ownAlarms: List<Alarm>
@@ -72,7 +74,9 @@ data class WatchSettings(
         add(WatchCommands.autoMeasure(autoMeasure, AUTO_MEASURE_INTERVAL_MINUTES))
         add(WatchCommands.userProfile(profile))
         ownAlarms.forEach { addAll(WatchCommands.alarm(it)) }
-        if (retroWatch) add(FaceCommands.setColours(mapOf(FaceCommands.MAIN_COLOUR to faceColour)))
+        if (retroWatch) {
+            add(FaceCommands.setColours(mapOf(FaceCommands.BACKGROUND to faceBackground, FaceCommands.MAIN_COLOUR to faceColour)))
+        }
     }
 
     companion object {

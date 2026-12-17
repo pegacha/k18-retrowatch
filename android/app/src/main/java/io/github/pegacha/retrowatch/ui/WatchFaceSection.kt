@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,11 +14,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -34,14 +38,11 @@ import io.github.pegacha.retrowatch.protocol.FaceValues
 import io.github.pegacha.retrowatch.settings.WatchSettings
 import java.time.LocalDateTime
 
-/** Ready-made colours for the face; the first is the stock face's cyan. */
-private val PRESETS = listOf(
-    FaceCommands.DEFAULT_MAIN_COLOUR, 0xFFFFFF, 0x40FF60, 0xFFD000,
-    0xFF8000, 0xFF3030, 0xFF40C0, 0xA060FF, 0x3080FF,
-)
+/** Which of the face's colours the picker changes. */
+private enum class FacePart(val label: String) { DIGITS("Digits"), BACKGROUND("Background") }
 
 /**
- * The RetroWatch face: a preview drawn from the same face file the watch has, and its colour.
+ * The RetroWatch face: a preview drawn from the same face file the watch has, and its colours.
  * Only shown while the watch runs RetroWatch; the stock firmware's faces can't change colour.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -49,11 +50,12 @@ private val PRESETS = listOf(
 fun WatchFaceSection(settings: WatchSettings, batteryPercent: Int?, steps: Int?, onChange: (WatchSettings) -> Unit) {
     val context = LocalContext.current
     val face = remember { loadBuiltInFace(context) }
+    var part by rememberSaveable { mutableStateOf(FacePart.DIGITS) }
 
     Section(title = "Watch face", icon = R.drawable.ic_display) {
         if (face != null) {
-            val preview = remember(settings.faceColour, batteryPercent, steps) {
-                previewBitmap(face, settings.faceColour, batteryPercent, steps)
+            val preview = remember(settings.faceColour, settings.faceBackground, batteryPercent, steps) {
+                previewBitmap(face, settings.faceColour, settings.faceBackground, batteryPercent, steps)
             }
             Image(
                 bitmap = preview.asImageBitmap(),
@@ -65,38 +67,50 @@ fun WatchFaceSection(settings: WatchSettings, batteryPercent: Int?, steps: Int?,
                     .clip(RoundedCornerShape(8.dp)),
             )
         }
-        Text("Colour", style = MaterialTheme.typography.bodyMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (rgb in PRESETS) {
-                ColourSwatch(rgb, selected = rgb == settings.faceColour) { onChange(settings.copy(faceColour = rgb)) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in FacePart.entries) {
+                val rgb = if (option == FacePart.DIGITS) settings.faceColour else settings.faceBackground
+                FilterChip(
+                    selected = option == part,
+                    onClick = { part = option },
+                    label = { Text(option.label) },
+                    leadingIcon = { ColourDot(rgb) },
+                )
             }
         }
-        Text("Any hue", style = MaterialTheme.typography.bodyMedium)
-        Slider(
-            value = hueOf(settings.faceColour),
-            onValueChange = { onChange(settings.copy(faceColour = fullColour(it))) },
-            valueRange = 0f..360f,
+        ColourPicker(
+            rgb = if (part == FacePart.DIGITS) settings.faceColour else settings.faceBackground,
+            onPick = { rgb ->
+                onChange(
+                    if (part == FacePart.DIGITS) settings.copy(faceColour = rgb) else settings.copy(faceBackground = rgb),
+                )
+            },
         )
+        TextButton(onClick = {
+            onChange(
+                settings.copy(
+                    faceColour = FaceCommands.DEFAULT_MAIN_COLOUR,
+                    faceBackground = FaceCommands.DEFAULT_BACKGROUND,
+                ),
+            )
+        }) {
+            Text("Back to the stock colours")
+        }
         Text(
-            "Sent when you save, and again each time the watch connects. The watch keeps it until it restarts.",
+            "Sent when you save, and again each time the watch connects. The watch keeps them until it restarts.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
 }
 
 @Composable
-private fun ColourSwatch(rgb: Int, selected: Boolean, onPick: () -> Unit) {
+private fun ColourDot(rgb: Int) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(18.dp)
             .clip(CircleShape)
             .background(Color(0xFF000000.toInt() or rgb))
-            .border(
-                width = if (selected) 3.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                shape = CircleShape,
-            )
-            .clickable(onClick = onPick),
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
     )
 }
 
@@ -105,7 +119,7 @@ private fun loadBuiltInFace(context: Context): FaceFile? = runCatching {
 }.getOrNull()
 
 /** The face with the time now, today's steps and the battery if the watch has said them. */
-private fun previewBitmap(face: FaceFile, colour: Int, batteryPercent: Int?, steps: Int?): Bitmap {
+private fun previewBitmap(face: FaceFile, colour: Int, background: Int, batteryPercent: Int?, steps: Int?): Bitmap {
     val now = LocalDateTime.now()
     val values = FaceValues(
         hour = now.hour,
@@ -121,15 +135,6 @@ private fun previewBitmap(face: FaceFile, colour: Int, batteryPercent: Int?, ste
         celsius = 21,
         fahrenheit = false,
     )
-    val pixels = face.render(values, mapOf(FaceCommands.MAIN_COLOUR to colour))
+    val pixels = face.render(values, mapOf(FaceCommands.MAIN_COLOUR to colour, FaceCommands.BACKGROUND to background))
     return Bitmap.createBitmap(pixels, FaceFile.WIDTH, FaceFile.HEIGHT, Bitmap.Config.ARGB_8888)
 }
-
-private fun hueOf(rgb: Int): Float {
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(0xFF000000.toInt() or rgb, hsv)
-    return hsv[0]
-}
-
-private fun fullColour(hue: Float): Int =
-    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)) and 0xFFFFFF
