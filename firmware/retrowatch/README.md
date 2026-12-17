@@ -181,6 +181,16 @@ write flash, each with the callers allowed to start it.
   bank 0, found three "previous images" and stopped in its rescue mode
   (error 6), where an update can't land (2026-12-17). Version 15 compares
   the size with the room left in the flash.
+- **Rescue mode can't take an update into a bank that isn't blank.** With
+  the banks unknown, the SDK writes to its own default (the other bank)
+  without erasing it. Its receiver forces byte 8 of the first packet to
+  `FF`, writes, reads back and compares: over a cleared flag (`00`) the
+  first packet always fails, before anything was written, so nothing is
+  ever erased and the watch restarts. Keep, go back and the update
+  preparation all need the image on trial or kept. So an image stuck this
+  way can't change its flash over Bluetooth at all: RetroWatch 13 on the
+  KW18 is in exactly that state. Before rescue mode is relied on, it needs
+  a safe way to clear the bank the SDK will write to.
 - **A half-finished erase.** As with the dumper, a cell caught halfway
   through an erase could in theory read `0x4B`. The keep's rewrite of its
   own first sector and the go-back rewrite are the two short erases where
