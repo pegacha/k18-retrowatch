@@ -7,11 +7,12 @@ device-info reply. The stock firmware reports 2806. Our images report
 something below 100: the dumper 1, RetroWatch `FIRMWARE_VERSION` from
 `version.h`. Features only RetroWatch has are offered only while it runs.
 
-What it does so far (version 11; it hasn't run on a watch yet):
+What it does so far (version 12; version 11 has run on the watch, on trial):
 
 - the display: the 160 × 80 pixels the stock firmware uses, its reset line
-  held high and the init tables copied from the stock firmware (pins in
-  `board.h`);
+  held high and the init tables copied from the stock firmware, each with
+  the stock firmware's offset. It starts with the stock firmware's panel
+  type 9, the one our KW18 has (pins in `board.h`);
 - the clock screen is a **watch face**: the stock face 2 rebuilt as a face
   file (`face.c`, format in `firmware/faces/README.md`), with every element
   live: time, seconds, date, today's steps, the weather icon and temperature
@@ -50,7 +51,7 @@ weather again when it connects.
 | Input | What |
 |---|---|
 | Button press | next screen: face, message, info |
-| Button held 3 s | next display init table (if the panel stays dark) |
+| Button held 3 s | next display init table (if the picture is dark, upside down or shifted) |
 | Button held 10 s | go back to the previous firmware, or restart if there's nothing to go back to |
 | Touch | next message page |
 | Any input during "find my watch" | stops it (screen and motor) |

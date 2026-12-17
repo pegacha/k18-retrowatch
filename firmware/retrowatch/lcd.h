@@ -16,8 +16,9 @@
 #define LCD_CHAR_HEIGHT 8
 
 // The stock firmware knows three panel makes and picks one by the panel's ID.
-// This firmware doesn't read the ID yet: it starts with the default and the
-// button can step through the others (screens.c).
+// This firmware doesn't read the ID yet: it starts with type 9, the one our
+// KW18 has (seen on the watch, 2026-12-17), and the button can step through
+// the others (screens.c).
 enum lcd_panel {
 	LCD_PANEL_DEFAULT = 0,  // the stock firmware's usual table
 	LCD_PANEL_TYPE9,

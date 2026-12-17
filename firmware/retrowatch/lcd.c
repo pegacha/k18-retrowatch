@@ -12,6 +12,12 @@
 
 #define SLEEP_OUT_WAIT_MS 120
 
+// Where the visible 160 x 80 starts in the panel's memory, per make. From the
+// stock firmware's tables at 0x19574 (columns) and 0x19404 (rows), set in
+// lcd_init().
+static int column_offset;
+static int row_offset;
+
 // Init tables from the stock firmware, as (kind, byte) pairs: kind 0 is a
 // command, 1 a data byte for the command before it.
 #define C(v) 0, (v)
@@ -171,7 +177,8 @@ static void command(u8 cmd)
 	gpio_write(PIN_LCD_DC, 1);
 }
 
-static void set_window(int x, int y, int width, int height)
+// A window in the panel's memory, without the visible area's offset.
+static void set_ram_window(int x, int y, int width, int height)
 {
 	int x_end = x + width - 1;
 	int y_end = y + height - 1;
@@ -186,6 +193,12 @@ static void set_window(int x, int y, int width, int height)
 	spi_send(y_end >> 8);
 	spi_send(y_end);
 	command(0x2C);  // pixels follow
+}
+
+// A window on the visible screen.
+static void set_window(int x, int y, int width, int height)
+{
+	set_ram_window(x + column_offset, y + row_offset, width, height);
 }
 
 static void send_table(const u8 *table, int length)
@@ -242,9 +255,23 @@ void lcd_init(enum lcd_panel panel)
 	sleep_ms(SLEEP_OUT_WAIT_MS);
 
 	switch (panel) {
-	case LCD_PANEL_TYPE9: send_table(kPanelType9, sizeof kPanelType9); break;
-	case LCD_PANEL_TYPE4: send_table(kPanelType4, sizeof kPanelType4); break;
-	default:              send_table(kPanelDefault, sizeof kPanelDefault); break;
+	case LCD_PANEL_TYPE9:
+		send_table(kPanelType9, sizeof kPanelType9);
+		column_offset = 0;
+		row_offset = 24;
+		break;
+	case LCD_PANEL_TYPE4:
+		send_table(kPanelType4, sizeof kPanelType4);
+		column_offset = 0;
+		row_offset = 24;
+		break;
+	default:
+		// The stock firmware uses this table for seven panel types; all but
+		// one of them have these offsets.
+		send_table(kPanelDefault, sizeof kPanelDefault);
+		column_offset = 1;
+		row_offset = 26;
+		break;
 	}
 }
 
@@ -256,7 +283,7 @@ void lcd_backlight(int on)
 void lcd_clear(u16 colour)
 {
 	begin();
-	set_window(0, 0, RAM_LONG_SIDE, RAM_SHORT_SIDE);
+	set_ram_window(0, 0, RAM_LONG_SIDE, RAM_SHORT_SIDE);
 	for (int i = 0; i < RAM_LONG_SIDE * RAM_SHORT_SIDE; ++i) {
 		spi_send(colour >> 8);
 		spi_send(colour);

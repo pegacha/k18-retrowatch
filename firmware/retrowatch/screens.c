@@ -53,7 +53,7 @@ enum screen {
 
 static restore_report_t *restore_report;
 static enum screen current;
-static int panel;
+static int panel = LCD_PANEL_TYPE9;  // the KW18's panel; see lcd.h
 static int lit;
 static u32 lit_since;
 static u32 last_draw;
