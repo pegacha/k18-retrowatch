@@ -129,6 +129,26 @@ rest. So the update replaces the previous firmware.
 If the transfer stops or fails its check, the SDK erases what it wrote and
 restarts. The old RetroWatch is still valid and starts again.
 
+### The update screen
+
+From RetroWatch 16, an update takes over the watch. From the first `6D`,
+or the first update packet if the app skips it, the watch shows only the
+update screen, lit and awake until it restarts:
+
+- **PREPARING n%** while it erases the other bank;
+- **RECEIVING n%** with a bar, counted from the packets that arrived and
+  the image size in packet 1;
+- **WAITING FOR THE PHONE** when no packet has come for 3 s;
+- **DONE, RESTARTING** or **FAILED: …** with the SDK's reason (packet lost,
+  bad data, flash write, incomplete, timed out, image check).
+
+The SDK restarts the watch as soon as its result callback returns, so the
+result is drawn in that callback and held for 2 s, as the SDK's samples do.
+The face, presses, notifications and "find my watch" all wait. Holding the
+button 10 s still restarts it: the half-written bank isn't valid, so the
+RetroWatch that was running starts again. `common/update_progress.c` reads
+the packets after the SDK has handled them and never changes them.
+
 To go back to the stock firmware after it was replaced, send
 `firmware/stock/kw18-stock-2806-update.bin` the same way. It lands in the
 other bank and starts from there; RetroWatch then stays in its bank, retired.
@@ -187,6 +207,21 @@ nothing outside the two banks may change. All images in the test share one
 signature and layout, the worst case. A deliberately wrong keep order (zero
 the previous image first) fails at once.
 
+On the KW18's own flash (the original dump in `firmware/stock`), from
+`firmware/common`:
+
+- `make test-kw18`: the install `swsflash.py` writes, with the catalog's
+  RetroWatch, then a next version of the same layout;
+- `make test-kw18-next`: the update the watch takes next, RetroWatch 15 as
+  it was installed sending the catalog's RetroWatch into bank 0, with each
+  image's own layout.
+
+Both run every phase with every single and double power cut.
+
+`test/test_update_progress.c` feeds the update screen's progress the
+packets of the real image: the start command, the size from packet 1,
+resends, a sender that skips the start, results.
+
 `test/test_power.c` runs `power.c` against stand-ins for the SDK and the
 other modules: awake on trial, in the first two minutes, through an update
 or a rescue and for every other reason, asleep otherwise, and the wake pins
@@ -212,7 +247,13 @@ write flash, each with the callers allowed to start it.
   and 0x50000 look like that: RetroWatch 13, the first of ours to run from
   bank 0, found three "previous images" and stopped in its rescue mode
   (error 6), where an update can't land (2026-12-17). Version 15 compares
-  the size with the room left in the flash.
+  the size with the room left in the flash. Version 16 grew past 64 KB and
+  its backup area landed at 0x10000 into the image: run from bank 0, it saw
+  the copy of the previous image's first sector there as a second previous
+  image, the same error 6. `make test-kw18-next` caught it before release,
+  by sending 16 from 15 on the KW18's own flash. The search now skips every
+  bank inside this image or inside an image it already found, and
+  `make test` also runs the update path with 16's layout.
 - **Rescue mode can't take an update into a bank that isn't blank.** With
   the banks unknown, the SDK writes to its own default (the other bank)
   without erasing it. Its receiver forces byte 8 of the first packet to

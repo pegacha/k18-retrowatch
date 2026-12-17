@@ -34,9 +34,13 @@ static u32 host_image_offset(const void *pointer);
 #define BANK_B          0x20000
 #define BANK_ROOM       0x1C000
 #define STOCK_SIZE      0x1B9F4
+// Our images' layout. The Makefile also runs this test with RetroWatch 16's,
+// whose backup area sits on a 64 KB step of the bank (0x10000 into it).
+#ifndef OUR_SIZE
 #define OUR_SIZE        0xF014
 #define SIGNATURE_AT    0xC000
 #define BACKUP_AT       0x9000
+#endif
 #define MAX_BOOTS       8
 
 enum image_id { STOCK, RW1, RW2, RW3, IMAGE_COUNT, NO_IMAGE = -1 };

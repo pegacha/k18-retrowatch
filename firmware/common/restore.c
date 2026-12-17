@@ -321,12 +321,18 @@ static int find_stock_bank(u32 own_bank, restore_report_t *report)
 		return RESTORE_OK;
 	}
 
+	// Nothing inside an image is an image of its own. This image's backup
+	// area holds a copy of the previous image's first sector, flag cleared and
+	// size intact, and it can sit on a 64 KB step: RetroWatch 16's is 0x10000
+	// into the image. The same goes for a backup area inside a found image.
+	u32 covered_until = read_word(own_bank + SIZE_OFFSET);
 	int matches = 0;
 	for (u32 bank = BANK_STEP; bank < FLASH_SIZE; bank += BANK_STEP) {
 		u32 size;
-		if (looks_like_zeroed_image(bank, own_bank, &size)) {
+		if (bank >= covered_until && looks_like_zeroed_image(bank, own_bank, &size)) {
 			report->stock_bank = bank;
 			report->stock_size = size;
+			covered_until = bank + size;
 			++matches;
 		}
 	}

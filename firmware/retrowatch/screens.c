@@ -15,7 +15,9 @@
 #include "power.h"
 #include "stack/ble/ble.h"
 #include "update_gate.h"
+#include "update_progress.h"
 #include "version.h"
+#include "watchdog_ctl.h"
 #include "wall_clock.h"
 #include "weather.h"
 
@@ -39,6 +41,16 @@
 #define INFO_LINE       9
 
 // Each text on screen is a field: it's only redrawn when its text changes.
+// The update screen: a title, what's happening, a bar, how to cancel.
+#define UPDATE_STALLED_US      3000000   // no packet for this long: waiting for the phone
+#define UPDATE_RESULT_SHOWN_US 10000000  // how long the result stays up, if the SDK doesn't restart
+#define UPDATE_RESULT_HOLD_US  2000000   // how long the result shows before the SDK restarts
+#define UPDATE_HOLD_STEP_US    500000    // well inside the 3 s watchdog
+#define UPDATE_BAR_X           8
+#define UPDATE_BAR_Y           46
+#define UPDATE_BAR_WIDTH       (LCD_WIDTH - 2 * UPDATE_BAR_X)
+#define UPDATE_BAR_HEIGHT      8
+
 // The app's notification type for a phone call (NotificationType.CALL).
 #define MESSAGE_TYPE_CALL 1
 
@@ -63,6 +75,10 @@ static int find_changed;
 static int twelve_hour;
 static int message_page;
 static int background_changed;
+static int updating;
+static int update_result_shown;
+static u32 update_result_since;
+static int update_bar_drawn;
 static char shown[MAX_FIELDS][MAX_FIELD_TEXT + 1];
 
 static void update_find(void);
@@ -318,6 +334,148 @@ static void draw_current(int everything)
 }
 
 // ---------------------------------------------------------------------------
+// Update mode: from the moment the app asks for an update (or, in a rescue,
+// its first packet arrives) the update screen is all the watch shows.
+// Presses, notifications and "find my watch" wait; only the 10 s hold acts,
+// and during an update that is a plain restart: the half-written bank isn't
+// valid, so the watch starts the image it was running.
+
+// The SDK's update results (OTA_SUCCESS and on, in ble_ll_ota.h).
+static const char *update_failure(int result)
+{
+	switch (result) {
+	case 1:  return "FAILED: PACKET LOST";
+	case 2:  return "FAILED: BAD DATA";
+	case 3:  return "FAILED: FLASH WRITE";
+	case 4:  return "FAILED: INCOMPLETE";
+	case 5:  return "FAILED: TIMED OUT";
+	case 6:  return "FAILED: IMAGE CHECK";
+	default: return "FAILED";
+	}
+}
+
+static int update_started(void)
+{
+	return update_gate_state() == GATE_PREPARING || update_progress_receiving();
+}
+
+// What's happening, and how far it got (-1 for no bar).
+static const char *update_status(char *text, int *percent)
+{
+	*percent = -1;
+	int result = update_progress_result_code();
+	if (result != UPDATE_RESULT_NONE && !update_progress_receiving()) {
+		*percent = result == 0 ? 100 : -1;
+		return result == 0 ? "DONE, RESTARTING" : update_failure(result);
+	}
+	if (update_gate_state() == GATE_PREPARING) {
+		*percent = update_gate_sectors_done() * 100 / update_gate_sector_count();
+		char *end = add_text(text, "PREPARING ");
+		end = add_number(end, *percent);
+		add_text(end, "%");
+		return text;
+	}
+	if (!update_progress_receiving() || clock_time_exceed(update_progress_last_change(), UPDATE_STALLED_US)) {
+		*percent = update_progress_percent();
+		return "WAITING FOR THE PHONE";
+	}
+	*percent = update_progress_percent();
+	if (*percent < 0) {
+		return "RECEIVING";
+	}
+	char *end = add_text(text, "RECEIVING ");
+	end = add_number(end, *percent);
+	add_text(end, "%");
+	return text;
+}
+
+static void draw_update_bar(int percent)
+{
+	if (percent == update_bar_drawn) {
+		return;
+	}
+	update_bar_drawn = percent;
+	int done = percent < 0 ? 0 : UPDATE_BAR_WIDTH * percent / 100;
+	lcd_fill_rect(UPDATE_BAR_X, UPDATE_BAR_Y, done, UPDATE_BAR_HEIGHT, ACCENT);
+	lcd_fill_rect(UPDATE_BAR_X + done, UPDATE_BAR_Y, UPDATE_BAR_WIDTH - done, UPDATE_BAR_HEIGHT, DIM);
+}
+
+static void draw_update(void)
+{
+	char text[MAX_FIELD_TEXT + 1] = "";
+	int percent;
+	const char *status = update_status(text, &percent);
+	int finished = update_progress_result_code() != UPDATE_RESULT_NONE && !update_progress_receiving();
+	draw_field(0, centred(8, 2), 6, "UPDATING", ACCENT, 2);
+	draw_field(1, UPDATE_BAR_X, 30, status, TEXT, 1);
+	draw_update_bar(percent);
+	draw_field(2, UPDATE_BAR_X, 66, finished ? "" : "HOLD 10 S TO CANCEL", DIM, 1);
+}
+
+static void enter_update_mode(void)
+{
+	updating = 1;
+	update_result_shown = 0;
+	update_bar_drawn = -2;
+	finding = 0;
+	motor_stop();
+	lcd_clear(BACKGROUND);
+	memset(shown, 0, sizeof shown);
+	lit = 1;
+	lcd_backlight(1);
+	draw_update();
+}
+
+// The SDK's result callback, through update_progress: the SDK restarts the
+// watch as soon as this returns, so the result is drawn now and held for a
+// moment, as the SDK's own samples do.
+static void show_update_result(int result)
+{
+	if (!updating) {
+		enter_update_mode();
+	} else {
+		draw_update();
+	}
+	for (u32 held = 0; held < UPDATE_RESULT_HOLD_US; held += UPDATE_HOLD_STEP_US) {
+		watchdog_feed();
+		sleep_us(UPDATE_HOLD_STEP_US);
+	}
+	watchdog_feed();
+}
+
+static void show(enum screen screen);
+
+// Called on every main-loop pass. Returns 1 while the update screen is up.
+static int poll_update_mode(void)
+{
+	if (!updating) {
+		if (!update_started()) {
+			return 0;
+		}
+		enter_update_mode();
+		return 1;
+	}
+	int finished = update_progress_result_code() != UPDATE_RESULT_NONE && !update_progress_receiving();
+	if (finished && !update_result_shown) {
+		update_result_shown = 1;
+		update_result_since = clock_time();
+	}
+	if (update_result_shown && !finished) {
+		update_result_shown = 0;  // the app started again
+	}
+	if (update_result_shown && clock_time_exceed(update_result_since, UPDATE_RESULT_SHOWN_US)) {
+		updating = 0;
+		show(SCREEN_CLOCK);
+		return 0;
+	}
+	if (clock_time_exceed(last_draw, DRAW_EVERY_US)) {
+		last_draw = clock_time();
+		draw_update();
+	}
+	return 1;
+}
+
+// ---------------------------------------------------------------------------
 // Inputs.
 
 static void light_up(void)
@@ -386,6 +544,7 @@ static void handle_input(enum input_event event)
 void screens_init(restore_report_t *report)
 {
 	restore_report = report;
+	update_progress_on_result(show_update_result);
 	face_load(face_builtin, face_builtin_size);
 	lcd_init(LCD_PANEL_TYPE9);  // the KW18's panel; see lcd.h
 	show(SCREEN_CLOCK);
@@ -394,6 +553,12 @@ void screens_init(restore_report_t *report)
 void screens_poll(void)
 {
 	enum input_event event = inputs_poll();
+	if (poll_update_mode()) {
+		if (event == INPUT_RESTART_HOLD) {
+			go_back_or_restart();
+		}
+		return;
+	}
 	if (event != INPUT_NONE) {
 		handle_input(event);
 	}
@@ -462,7 +627,7 @@ void screens_set_twelve_hour(int on)
 
 int screens_awake(void)
 {
-	return lit || finding || find_wanted;
+	return lit || finding || find_wanted || updating;
 }
 
 int screens_face_has_colour(int index)

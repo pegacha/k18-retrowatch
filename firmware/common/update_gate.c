@@ -4,6 +4,7 @@
 
 #include "drivers.h"
 #include "stack/ble/ble.h"
+#include "update_progress.h"
 #include "watchdog_ctl.h"
 
 #define FLASH_SIZE      0x80000
@@ -63,9 +64,12 @@ static void aim_updates_at_stock_bank(const restore_report_t *report)
 	aim_updates_at(target, room, report->own_bank);
 }
 
+static void on_ota_result(int result);
+
 void update_gate_init(restore_report_t *report)
 {
 	restore_report = report;
+	bls_ota_registerResultIndicateCb(on_ota_result);
 	state = report->state == RESTORE_FAILED && !stock_image_bootable(report)
 		? GATE_OPEN : GATE_CLOSED;
 	if (state == GATE_OPEN && report->banks_known) {
@@ -134,7 +138,19 @@ void update_gate_poll(void)
 // The SDK's update code writes to the bank it was told and then marks it
 // valid. Only let it while the gate is open: otherwise an update would
 // overwrite the previous firmware the restore just made bootable again.
+// Each write is then noted for the update screen, which only reads it.
 int on_ota_write(void *p)
 {
-	return state == GATE_OPEN ? otaWrite(p) : 0;
+	if (state != GATE_OPEN) {
+		return 0;
+	}
+	int handled = otaWrite(p);
+	const rf_packet_att_write_t *packet = p;
+	update_progress_packet(&packet->value, packet->l2capLen - 3, clock_time());
+	return handled;
+}
+
+static void on_ota_result(int result)
+{
+	update_progress_result(result, clock_time());
 }

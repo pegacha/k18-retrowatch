@@ -22,7 +22,7 @@ CP   = $(TC32_HOME)/bin/tc32-elf-objcopy
 SIZE = $(TC32_HOME)/bin/tc32-elf-size
 
 SRC = main.c dump_service.c probe.c
-COMMON_SRC = restore.c update_gate.c maintenance.c factory_data.c
+COMMON_SRC = restore.c update_gate.c update_progress.c maintenance.c factory_data.c
 SDK_SRC = \
 	drivers/5316/gpio.c drivers/5316/analog.c drivers/5316/clock.c \
 	drivers/5316/bsp.c drivers/5316/adc.c drivers/5316/flash.c \

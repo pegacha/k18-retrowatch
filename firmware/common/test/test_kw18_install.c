@@ -31,8 +31,6 @@ static u32 host_image_offset(const void *pointer);
 #define BANK_A          0
 #define BANK_B          0x20000
 #define BANK_ROOM       0x1C000
-#define SIGNATURE_AT    0x12008   // RetroWatch 15's kSignature and backup_area
-#define BACKUP_AT       0xF000
 #define MAX_BOOTS       8
 
 enum image_id { STOCK, RW, RW_NEXT, IMAGE_COUNT, NO_IMAGE = -1 };
@@ -66,13 +64,20 @@ static void fail(const char *why)
 	exit(1);
 }
 
+// Where kSignature and backup_area sit in each of our images: found in
+// them, since they move from version to version. `running` is the image
+// restore.c runs as.
+static u32 signature_at[IMAGE_COUNT];
+static u32 backup_at[IMAGE_COUNT];
+static enum image_id running;
+
 static u32 host_image_offset(const void *pointer)
 {
 	if (pointer == kSignature) {
-		return SIGNATURE_AT;
+		return signature_at[running];
 	}
 	if (pointer == backup_area) {
-		return BACKUP_AT;
+		return backup_at[running];
 	}
 	fail("restore.c asked for an unknown image offset");
 	return 0;
@@ -142,7 +147,7 @@ static int complete_image(u32 bank)
 			if (i >= 8 && i < 12) {
 				continue;
 			}
-			if (id != STOCK && i >= BACKUP_AT && i < BACKUP_AT + 0x3000) {
+			if (id != STOCK && i >= backup_at[id] && i < backup_at[id] + 0x3000) {
 				continue;
 			}
 			same = want[i] == have[i];
@@ -276,6 +281,7 @@ static int boot(enum action action, enum image_id update_with)
 		return STOCK;
 	}
 	booted_bank = bank;
+	running = id;
 	erasable_count = 0;  // a fresh boot: the statics start over
 	bank_released = 0;
 	restore_stock_firmware(&report);
@@ -392,10 +398,36 @@ static void advance(const phase_t *phase, u8 *state)
 	memcpy(state, flash, FLASH_BYTES);
 }
 
+// Finds an image's signature and backup area (its first three blank,
+// sector-aligned sectors).
+static void find_layout(enum image_id id)
+{
+	signature_at[id] = backup_at[id] = 0;
+	for (u32 at = 0; at + sizeof kSignature <= image_size[id]; ++at) {
+		if (memcmp(images[id] + at, kSignature, sizeof kSignature) == 0) {
+			signature_at[id] = at;
+			break;
+		}
+	}
+	for (u32 at = SECTOR_SIZE; at + 3 * SECTOR_SIZE <= image_size[id] && !backup_at[id]; at += SECTOR_SIZE) {
+		u32 blank = 0;
+		while (blank < 3 * SECTOR_SIZE && images[id][at + blank] == 0xFF) {
+			++blank;
+		}
+		if (blank == 3 * SECTOR_SIZE) {
+			backup_at[id] = at;
+		}
+	}
+	if (signature_at[id] == 0 || backup_at[id] == 0) {
+		fail("an image has no RetroWatch signature or backup area");
+	}
+	printf("%s: signature at %05X, backup area at %05X\n", kNames[id], signature_at[id], backup_at[id]);
+}
+
 int main(int argc, char **argv)
 {
-	if (argc != 4) {
-		printf("usage: %s TARGET_FLASH RETROWATCH_IMAGE ORIGINAL_DUMP\n", argv[0]);
+	if (argc != 4 && argc != 5) {
+		printf("usage: %s TARGET_FLASH RETROWATCH_IMAGE ORIGINAL_DUMP [NEXT_IMAGE]\n", argv[0]);
 		return 1;
 	}
 	u32 size;
@@ -404,20 +436,26 @@ int main(int argc, char **argv)
 		fail("the target flash isn't 512 KB");
 	}
 	load(argv[2], images[RW], BANK_ROOM, &image_size[RW]);
-	if (memcmp(images[RW] + SIGNATURE_AT, kSignature, sizeof kSignature) != 0) {
-		fail("the image's signature isn't where this test expects it");
-	}
+	find_layout(RW);
 	static u8 original[FLASH_BYTES];
 	load(argv[3], original, FLASH_BYTES, &size);
 	image_size[STOCK] = original[0x18] | original[0x19] << 8 | original[0x1A] << 16;
 	memcpy(images[STOCK], original, image_size[STOCK]);
 	memcpy(images[STOCK] + 8, "KNLT", 4);
 
-	// The next RetroWatch: the same layout, different code.
-	image_size[RW_NEXT] = image_size[RW];
-	memcpy(images[RW_NEXT], images[RW], image_size[RW]);
-	for (u32 i = 0x100; i < BACKUP_AT; ++i) {
-		images[RW_NEXT][i] ^= 0x5A;
+	// The next RetroWatch: the image given, or this one's layout with
+	// different code.
+	if (argc == 5) {
+		load(argv[4], images[RW_NEXT], BANK_ROOM, &image_size[RW_NEXT]);
+		find_layout(RW_NEXT);
+	} else {
+		image_size[RW_NEXT] = image_size[RW];
+		memcpy(images[RW_NEXT], images[RW], image_size[RW]);
+		for (u32 i = 0x100; i < backup_at[RW]; ++i) {
+			images[RW_NEXT][i] ^= 0x5A;
+		}
+		signature_at[RW_NEXT] = signature_at[RW];
+		backup_at[RW_NEXT] = backup_at[RW];
 	}
 
 	scenario = "the written flash";
