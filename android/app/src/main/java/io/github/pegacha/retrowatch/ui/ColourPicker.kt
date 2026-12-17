@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -68,6 +69,8 @@ fun ColourPicker(rgb: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier)
 
 @Composable
 private fun SaturationValueSquare(hue: Float, saturation: Float, value: Float, onPick: (Float, Float) -> Unit) {
+    // The touch handler outlives recompositions: it must call the latest onPick.
+    val currentOnPick by rememberUpdatedState(onPick)
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -75,7 +78,7 @@ private fun SaturationValueSquare(hue: Float, saturation: Float, value: Float, o
             .clipToBounds()
             .pointerInput(Unit) {
                 trackTouch { position, size ->
-                    onPick(fraction(position.x, size.width), 1f - fraction(position.y, size.height))
+                    currentOnPick(fraction(position.x, size.width), 1f - fraction(position.y, size.height))
                 }
             },
     ) {
@@ -88,12 +91,13 @@ private fun SaturationValueSquare(hue: Float, saturation: Float, value: Float, o
 
 @Composable
 private fun HueBar(hue: Float, onPick: (Float) -> Unit) {
+    val currentOnPick by rememberUpdatedState(onPick)
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(28.dp)
             .pointerInput(Unit) {
-                trackTouch { position, size -> onPick(fraction(position.x, size.width) * 360f) }
+                trackTouch { position, size -> currentOnPick(fraction(position.x, size.width) * 360f) }
             },
     ) {
         val hues = (0..6).map { hueColour(it * 60f) }

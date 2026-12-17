@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,6 +39,9 @@ import io.github.pegacha.retrowatch.protocol.FaceValues
 import io.github.pegacha.retrowatch.settings.WatchSettings
 import java.time.LocalDateTime
 
+/** The first RetroWatch version that draws picture pixels of 0 in the background colour. */
+private const val SEE_THROUGH_ICONS_FROM = 16
+
 /** Which of the face's colours the picker changes. */
 private enum class FacePart(val label: String) { DIGITS("Digits"), BACKGROUND("Background") }
 
@@ -47,15 +51,23 @@ private enum class FacePart(val label: String) { DIGITS("Digits"), BACKGROUND("B
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WatchFaceSection(settings: WatchSettings, batteryPercent: Int?, steps: Int?, onChange: (WatchSettings) -> Unit) {
+fun WatchFaceSection(
+    settings: WatchSettings,
+    firmwareVersion: Int?,
+    batteryPercent: Int?,
+    steps: Int?,
+    onChange: (WatchSettings) -> Unit,
+) {
+    // RetroWatch 16 draws the weather icon's edges in the background colour; 15 drew them black.
+    val seeThroughIcons = (firmwareVersion ?: 0) >= SEE_THROUGH_ICONS_FROM
     val context = LocalContext.current
     val face = remember { loadBuiltInFace(context) }
     var part by rememberSaveable { mutableStateOf(FacePart.DIGITS) }
 
     if (face != null) {
         Section(title = "Preview", icon = R.drawable.ic_tab_watch) {
-            val preview = remember(settings.faceColour, settings.faceBackground, batteryPercent, steps) {
-                previewBitmap(face, settings.faceColour, settings.faceBackground, batteryPercent, steps)
+            val preview = remember(settings.faceColour, settings.faceBackground, seeThroughIcons, batteryPercent, steps) {
+                previewBitmap(face, settings.faceColour, settings.faceBackground, seeThroughIcons, batteryPercent, steps)
             }
             Image(
                 bitmap = preview.asImageBitmap(),
@@ -80,14 +92,17 @@ fun WatchFaceSection(settings: WatchSettings, batteryPercent: Int?, steps: Int?,
                 )
             }
         }
-        ColourPicker(
-            rgb = if (part == FacePart.DIGITS) settings.faceColour else settings.faceBackground,
-            onPick = { rgb ->
-                onChange(
-                    if (part == FacePart.DIGITS) settings.copy(faceColour = rgb) else settings.copy(faceBackground = rgb),
-                )
-            },
-        )
+        // A picker of its own for each part, so each starts from its own colour.
+        key(part) {
+            ColourPicker(
+                rgb = if (part == FacePart.DIGITS) settings.faceColour else settings.faceBackground,
+                onPick = { rgb ->
+                    onChange(
+                        if (part == FacePart.DIGITS) settings.copy(faceColour = rgb) else settings.copy(faceBackground = rgb),
+                    )
+                },
+            )
+        }
         TextButton(onClick = {
             onChange(
                 settings.copy(
@@ -121,7 +136,14 @@ private fun loadBuiltInFace(context: Context): FaceFile? = runCatching {
 }.getOrNull()
 
 /** The face with the time now, today's steps and the battery if the watch has said them. */
-private fun previewBitmap(face: FaceFile, colour: Int, background: Int, batteryPercent: Int?, steps: Int?): Bitmap {
+private fun previewBitmap(
+    face: FaceFile,
+    colour: Int,
+    background: Int,
+    seeThroughIcons: Boolean,
+    batteryPercent: Int?,
+    steps: Int?,
+): Bitmap {
     val now = LocalDateTime.now()
     val values = FaceValues(
         hour = now.hour,
@@ -137,6 +159,6 @@ private fun previewBitmap(face: FaceFile, colour: Int, background: Int, batteryP
         celsius = 21,
         fahrenheit = false,
     )
-    val pixels = face.render(values, mapOf(FaceCommands.MAIN_COLOUR to colour, FaceCommands.BACKGROUND to background))
+    val pixels = face.render(values, mapOf(FaceCommands.MAIN_COLOUR to colour, FaceCommands.BACKGROUND to background), seeThroughIcons)
     return Bitmap.createBitmap(pixels, FaceFile.WIDTH, FaceFile.HEIGHT, Bitmap.Config.ARGB_8888)
 }

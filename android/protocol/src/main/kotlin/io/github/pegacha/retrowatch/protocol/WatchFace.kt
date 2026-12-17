@@ -104,17 +104,21 @@ class FaceFile private constructor(private val data: ByteArray) {
      * The face as ARGB pixels, [WIDTH] × [HEIGHT], row by row, with [colourOverrides] (slot to
      * RGB888) in place of the face's own colours. Colours go through RGB565, as on the watch.
      */
-    fun render(values: FaceValues, colourOverrides: Map<Int, Int> = emptyMap()): IntArray {
+    /**
+     * Draws the face as ARGB pixels. With [seeThroughPictures] (RetroWatch 16 and later), picture
+     * pixels of 0 take the background colour; before, they were black.
+     */
+    fun render(values: FaceValues, colourOverrides: Map<Int, Int> = emptyMap(), seeThroughPictures: Boolean = true): IntArray {
         val palette = colours.mapIndexed { i, rgb -> rgb565(colourOverrides[i] ?: rgb) }
         val screen = IntArray(WIDTH * HEIGHT) { palette[0] }
-        val canvas = Canvas(screen, palette[0])
+        val canvas = Canvas(screen, palette[0], if (seeThroughPictures) palette[0] else 0)
         for (element in elements) {
             draw(canvas, element, values, palette)
         }
         return IntArray(screen.size) { argb(screen[it]) }
     }
 
-    private inner class Canvas(val pixels: IntArray, val background: Int) {
+    private inner class Canvas(val pixels: IntArray, val background: Int, val pictureZero: Int) {
         fun fill(x: Int, y: Int, width: Int, height: Int, colour: Int) {
             for (row in y until y + height) for (col in x until x + width) pixels[row * WIDTH + col] = colour
         }
@@ -127,7 +131,7 @@ class FaceFile private constructor(private val data: ByteArray) {
                         val lit = data.u8(start + (row shr 3) * asset.width + col) shr (row and 7) and 1
                         if (lit == 1) colour else background
                     } else {
-                        rgb332(data.u8(start + row * asset.width + col))
+                        data.u8(start + row * asset.width + col).let { if (it == 0) pictureZero else rgb332(it) }
                     }
                 }
             }

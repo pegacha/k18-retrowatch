@@ -56,6 +56,17 @@ class WatchFaceTest {
     }
 
     @Test
+    fun onAColouredBackgroundTheWeatherIconHasNoBlackSquare() {
+        val face = FaceFile.parse(digital)
+        val (values, colour) = testCase("default")
+        val colours = mapOf(FaceCommands.MAIN_COLOUR to colour, FaceCommands.BACKGROUND to 0x203060)
+        val black = FaceFile.argb(0)
+        assertEquals(0, face.render(values, colours).count { it == black })
+        // RetroWatch 15 and earlier drew those pixels black.
+        assert(face.render(values, colours, seeThroughPictures = false).count { it == black } > 0)
+    }
+
+    @Test
     fun theBuiltInFaceStartsInTheStockCyan() {
         val face = FaceFile.parse(digital)
         assertEquals(listOf(0x000000, FaceCommands.DEFAULT_MAIN_COLOUR), face.colours)

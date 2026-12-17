@@ -113,7 +113,13 @@ fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: 
                     PageHeader(shown.title, onBack = { page = null })
                     val onChange = { changed: WatchSettings -> draft = changed }
                     when (shown) {
-                        SettingsPage.WATCH_FACE -> WatchFaceSection(draft, status.batteryPercent, status.activity?.steps, onChange)
+                        SettingsPage.WATCH_FACE -> WatchFaceSection(
+                            draft,
+                            status.deviceInfo?.firmwareVersion,
+                            status.batteryPercent,
+                            status.activity?.steps,
+                            onChange,
+                        )
                         SettingsPage.DISPLAY -> DisplayPage(draft, onChange)
                         SettingsPage.ALARMS -> AlarmsPage(draft, onChange)
                         SettingsPage.REMINDERS -> RemindersPage(draft, onChange)
