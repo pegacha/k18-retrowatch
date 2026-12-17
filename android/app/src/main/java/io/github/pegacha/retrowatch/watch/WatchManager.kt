@@ -202,6 +202,7 @@ class WatchManager(
             val body = if (finish != null) packets.dropLast(1) else packets
             val startedAt = SystemClock.elapsedRealtime()
             var confirmed = 0
+            var furthest = 0
             var from = 0
             var resumes = 0
             while (true) {
@@ -211,6 +212,9 @@ class WatchManager(
                 }
                 if (stopped == null) break
                 if (confirmed == 0 || resumes == MAX_RESUMES) return stopped
+                // A try that got no further than the last one would only repeat it.
+                if (confirmed <= furthest) return "$stopped again, no further than before"
+                furthest = confirmed
                 val timeLeftMs = windowMs - (SystemClock.elapsedRealtime() - startedAt)
                 if (timeLeftMs < MIN_TIME_TO_RESUME_MS) return "$stopped, too late in the watch's time limit to carry on"
                 resumes++
