@@ -15,7 +15,12 @@ Firmware Backup page.
 
 ## Putting RetroWatch back on
 
-For a KW18 stuck on a RetroWatch that can't take updates (RetroWatch 13 is,
+**Emergency recovery only.** It means opening the watch and soldering to it.
+It brought the KW18 back from RetroWatch 13 to RetroWatch 15 on 2026-12-17,
+and it is not part of any plan: every firmware change has to be safe over
+Bluetooth on its own, with a proven way back.
+
+For a KW18 stuck on a RetroWatch that can't take updates (RetroWatch 13 was,
 see `firmware/retrowatch/README.md`, Risks). It writes the flash the watch
 would have if the stock firmware had just installed the newest RetroWatch: the
 watch's original dump, with RetroWatch in the second bank and the stock
