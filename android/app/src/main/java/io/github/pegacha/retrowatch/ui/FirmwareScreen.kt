@@ -54,7 +54,8 @@ import io.github.pegacha.retrowatch.watch.WatchStatus
  */
 @Composable
 fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel()) {
-    BackHandler(onBack = onBack)
+    var showingTools by rememberSaveable { mutableStateOf(false) }
+    BackHandler { if (showingTools) showingTools = false else onBack() }
     val status by viewModel.watchStatus.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val linkLog by viewModel.linkLog.collectAsStateWithLifecycle()
@@ -62,11 +63,17 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            ScreenHeader("Firmware") {
-                TextButton(onClick = onBack) { Text("Back") }
+            ScreenHeader(if (showingTools) "Developer tools" else "Firmware") {
+                TextButton(onClick = { if (showingTools) showingTools = false else onBack() }) { Text("Back") }
             }
         },
     ) { padding ->
+        if (showingTools) {
+            TabContent(Modifier.padding(padding)) {
+                DeveloperTools(status, state, linkLog, viewModel)
+            }
+            return@Scaffold
+        }
         TabContent(Modifier.padding(padding)) {
             WatchFirmwareSection(status, state, onCancelUpdate = viewModel::cancelWatchUpdate)
             state.transfer?.let { TransferSection(it) }
@@ -86,15 +93,8 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
                         viewModel = viewModel,
                     )
                 }
-                FlashBackupSection(state, viewModel)
-                ChipSection(state.chipIds, viewModel::readChipIds)
             } else if (status.runningOurFirmware) {
                 DumperStatusSection(state.dumperStatus, viewModel)
-                FlashBackupSection(state, viewModel)
-                ChipSection(state.chipIds, viewModel::readChipIds)
-                PinsSection(state, viewModel)
-                I2cSection(state.i2cResult, viewModel)
-                AnalogSection(state.analogResult, viewModel::readAnalog)
             }
             if (status.runningOurFirmware && state.dumperStatus?.updateAllowed == true) {
                 SendImageSection(
@@ -117,9 +117,37 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
                     viewModel = viewModel,
                 )
             }
-            LinkLogSection(linkLog)
+            Section(title = "More", icon = R.drawable.ic_try_it) {
+                NavigationRow(
+                    "Developer tools",
+                    R.drawable.ic_try_it,
+                    "Flash backup, chip IDs, pins, I²C, the Bluetooth log",
+                ) { showingTools = true }
+            }
         }
     }
+}
+
+/** What our firmware offers for looking inside the watch, and the Bluetooth log. */
+@Composable
+private fun DeveloperTools(status: WatchStatus, state: FirmwareUiState, linkLog: List<String>, viewModel: FirmwareViewModel) {
+    if (status.runningOurFirmware) {
+        FlashBackupSection(state, viewModel)
+        ChipSection(state.chipIds, viewModel::readChipIds)
+    }
+    // Only the dumper can drive pins and buses: RetroWatch is using them.
+    if (status.runningOurFirmware && !status.runningRetroWatch) {
+        PinsSection(state, viewModel)
+        I2cSection(state.i2cResult, viewModel)
+        AnalogSection(state.analogResult, viewModel::readAnalog)
+    }
+    if (!status.runningOurFirmware) {
+        Text(
+            "The flash backup and the chip, pin and bus tools need our firmware on the watch.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+    LinkLogSection(linkLog)
 }
 
 /** The latest Bluetooth events, to copy and pass on when something goes wrong. */

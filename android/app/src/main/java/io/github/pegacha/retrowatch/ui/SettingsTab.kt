@@ -4,6 +4,8 @@ import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,8 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,9 +59,31 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** The pages the Settings tab opens from its list. */
+private enum class SettingsPage(val title: String, @DrawableRes val icon: Int, val summary: String) {
+    WATCH_FACE("Watch face", R.drawable.ic_tab_watch, "The RetroWatch face's colours"),
+    DISPLAY("Time and display", R.drawable.ic_display, "Clock format, language, raise to wake"),
+    ALARMS("Alarms", R.drawable.ic_alarms, "The watch's alarms, and Sleep as Android's"),
+    REMINDERS("Reminders", R.drawable.ic_reminders, "Move, drink water, take a breath"),
+    QUIET("Quiet and alerts", R.drawable.ic_notifications, "Do not disturb, phone out of reach"),
+    HEALTH("Health", R.drawable.ic_health, "Sleep tracking, heart rate, measurements"),
+    PROFILE("You", R.drawable.ic_profile, "Age, height, weight, step goal"),
+    UPDATES("App updates", R.drawable.ic_update, "The installed build, and checking for a new one"),
+    ABOUT("About", R.drawable.ic_about, "What RetroWatch is, and credits"),
+}
+
+private val WATCH_PAGES = listOf(
+    SettingsPage.DISPLAY,
+    SettingsPage.ALARMS,
+    SettingsPage.REMINDERS,
+    SettingsPage.QUIET,
+    SettingsPage.HEALTH,
+    SettingsPage.PROFILE,
+)
+
 /**
- * The watch's settings, then the app's own updates. Watch settings stay on the phone until
- * "Save"; the bar offering it only shows while there is something to save.
+ * A list of pages: the watch's settings, then the app's own. Watch settings stay on the phone
+ * until "Save"; the bar offering it shows on every page while there is something to save.
  */
 @Composable
 fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: () -> Unit, onOpenFirmware: () -> Unit) {
@@ -66,6 +92,8 @@ fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: 
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val updates by viewModel.updates.collectAsStateWithLifecycle()
     var draft by remember(saved) { mutableStateOf(saved) }
+    var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    BackHandler(enabled = page != null) { page = null }
 
     Column(modifier) {
         if (draft != saved) {
@@ -75,21 +103,55 @@ fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: 
                 onDiscard = { draft = saved },
             )
         }
-        TabContent(Modifier.weight(1f)) {
-            DisplaySection(draft) { draft = it }
-            if (status.runningRetroWatch) {
-                WatchFaceSection(draft, status.batteryPercent, status.activity?.steps) { draft = it }
+        // A new scroll position for each page.
+        key(page) {
+            TabContent(Modifier.weight(1f)) {
+                val shown = page
+                if (shown == null) {
+                    SettingsList(status.runningRetroWatch, onOpen = { page = it }, onOpenAppearance, onOpenFirmware)
+                } else {
+                    PageHeader(shown.title, onBack = { page = null })
+                    val onChange = { changed: WatchSettings -> draft = changed }
+                    when (shown) {
+                        SettingsPage.WATCH_FACE -> WatchFaceSection(draft, status.batteryPercent, status.activity?.steps, onChange)
+                        SettingsPage.DISPLAY -> DisplayPage(draft, onChange)
+                        SettingsPage.ALARMS -> AlarmsPage(draft, onChange)
+                        SettingsPage.REMINDERS -> RemindersPage(draft, onChange)
+                        SettingsPage.QUIET -> QuietPage(draft, onChange)
+                        SettingsPage.HEALTH -> HealthPage(draft, onChange)
+                        SettingsPage.PROFILE -> ProfilePage(draft, onChange)
+                        SettingsPage.UPDATES -> UpdatesPage(updates, permissions.installUpdates, viewModel::checkForUpdates)
+                        SettingsPage.ABOUT -> AboutPage()
+                    }
+                }
             }
-            AlarmsSection(draft) { draft = it }
-            RemindersSection(draft) { draft = it }
-            HealthSection(draft) { draft = it }
-            ProfileSection(draft) { draft = it }
-            AppearanceSection(onOpenAppearance)
-            UpdatesSection(updates, permissions.installUpdates, viewModel::checkForUpdates)
-            FirmwareSection(onOpenFirmware)
-            AboutSection()
         }
     }
+}
+
+@Composable
+private fun SettingsList(
+    runningRetroWatch: Boolean,
+    onOpen: (SettingsPage) -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenFirmware: () -> Unit,
+) {
+    Section(title = "Watch", icon = R.drawable.ic_tab_watch) {
+        // The stock firmware's faces can't change colour.
+        if (runningRetroWatch) PageRow(SettingsPage.WATCH_FACE, onOpen)
+        WATCH_PAGES.forEach { PageRow(it, onOpen) }
+    }
+    Section(title = "This app", icon = R.drawable.ic_tab_settings) {
+        NavigationRow("Appearance", R.drawable.ic_display, "Theme, colours and the moving background", onOpenAppearance)
+        PageRow(SettingsPage.UPDATES, onOpen)
+        NavigationRow("Watch firmware", R.drawable.ic_update, "What the watch runs, its updates and backups", onOpenFirmware)
+        PageRow(SettingsPage.ABOUT, onOpen)
+    }
+}
+
+@Composable
+private fun PageRow(page: SettingsPage, onOpen: (SettingsPage) -> Unit) {
+    NavigationRow(page.title, page.icon, page.summary) { onOpen(page) }
 }
 
 @Composable
@@ -118,10 +180,10 @@ private fun SaveBar(connected: Boolean, onSave: () -> Unit, onDiscard: () -> Uni
 }
 
 @Composable
-private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+private fun DisplayPage(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     var choosingLanguage by remember { mutableStateOf(false) }
 
-    Section(title = "Display", icon = R.drawable.ic_display) {
+    Section(title = "Clock and language", icon = R.drawable.ic_display) {
         SwitchRow("12-hour clock", settings.twelveHourClock) { onChange(settings.copy(twelveHourClock = it)) }
         Row(
             modifier = Modifier
@@ -132,7 +194,11 @@ private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) ->
             Text("Language")
             Text(languageName(settings.language))
         }
-        ScheduledSwitchRows("Raise to wake", settings.raiseToWake) { onChange(settings.copy(raiseToWake = it)) }
+    }
+    Section(title = "Raise to wake", icon = R.drawable.ic_try_it) {
+        ScheduledSwitchRows("Light the screen when you raise your wrist", settings.raiseToWake) {
+            onChange(settings.copy(raiseToWake = it))
+        }
     }
 
     if (choosingLanguage) {
@@ -147,13 +213,15 @@ private fun DisplaySection(settings: WatchSettings, onChange: (WatchSettings) ->
 }
 
 @Composable
-private fun AlarmsSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+private fun AlarmsPage(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     Section(title = "Alarms", icon = R.drawable.ic_alarms) {
         settings.ownAlarms.forEach { alarm ->
             AlarmEditor(alarm) { changed ->
                 onChange(settings.copy(alarms = settings.alarms.map { if (it.slot == changed.slot) changed else it }))
             }
         }
+    }
+    Section(title = "Sleep as Android", icon = R.drawable.ic_sleep) {
         SwitchRow("Copy Sleep as Android's next alarm to the watch", settings.followSleepAsAndroid) {
             onChange(settings.copy(followSleepAsAndroid = it))
         }
@@ -192,19 +260,36 @@ private fun AlarmEditor(alarm: Alarm, onChange: (Alarm) -> Unit) {
 }
 
 @Composable
-private fun RemindersSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+private fun RemindersPage(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val sedentary = settings.sedentaryReminder
 
-    Section(title = "Reminders", icon = R.drawable.ic_reminders) {
-        SwitchRow("Move reminder", sedentary.enabled) {
+    Section(title = "Move", icon = R.drawable.ic_steps) {
+        SwitchRow("Buzz after sitting still too long", sedentary.enabled) {
             onChange(settings.copy(sedentaryReminder = sedentary.copy(enabled = it)))
         }
         if (sedentary.enabled) {
             WindowRow(sedentary.window) { onChange(settings.copy(sedentaryReminder = sedentary.copy(window = it))) }
             DayChips(sedentary.days) { onChange(settings.copy(sedentaryReminder = sedentary.copy(days = it))) }
         }
-        ScheduledSwitchRows("Do not disturb", settings.doNotDisturb) { onChange(settings.copy(doNotDisturb = it)) }
-        ScheduledSwitchRows("Sleep tracking", settings.sleepTracking) { onChange(settings.copy(sleepTracking = it)) }
+    }
+    Section(title = "Drink water", icon = R.drawable.ic_reminders) {
+        DailyRemindersEditor("Remind me to drink water", settings.waterReminders, WatchCommands.MAX_WATER_REMINDERS) {
+            onChange(settings.copy(waterReminders = it))
+        }
+    }
+    Section(title = "Take a breath", icon = R.drawable.ic_health) {
+        DailyRemindersEditor("Remind me to take a breath", settings.breathingReminders, WatchCommands.MAX_BREATHING_REMINDERS) {
+            onChange(settings.copy(breathingReminders = it))
+        }
+    }
+}
+
+@Composable
+private fun QuietPage(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+    Section(title = "Do not disturb", icon = R.drawable.ic_notifications) {
+        ScheduledSwitchRows("No buzzing for notifications", settings.doNotDisturb) { onChange(settings.copy(doNotDisturb = it)) }
+    }
+    Section(title = "Phone out of reach", icon = R.drawable.ic_connection) {
         SwitchRow("Buzz when the phone is out of reach", settings.disconnectAlert) {
             onChange(settings.copy(disconnectAlert = it))
         }
@@ -212,16 +297,13 @@ private fun RemindersSection(settings: WatchSettings, onChange: (WatchSettings) 
 }
 
 @Composable
-private fun HealthSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+private fun HealthPage(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val heartRate = settings.heartRateAlarm
 
-    Section(title = "Health", icon = R.drawable.ic_health) {
-        DailyRemindersEditor("Drink water", settings.waterReminders, WatchCommands.MAX_WATER_REMINDERS) {
-            onChange(settings.copy(waterReminders = it))
-        }
-        DailyRemindersEditor("Take a breath", settings.breathingReminders, WatchCommands.MAX_BREATHING_REMINDERS) {
-            onChange(settings.copy(breathingReminders = it))
-        }
+    Section(title = "Sleep", icon = R.drawable.ic_sleep) {
+        ScheduledSwitchRows("Track sleep", settings.sleepTracking) { onChange(settings.copy(sleepTracking = it)) }
+    }
+    Section(title = "Heart rate", icon = R.drawable.ic_health) {
         SwitchRow("High heart rate alert", heartRate.enabled) {
             onChange(settings.copy(heartRateAlarm = heartRate.copy(enabled = it)))
         }
@@ -231,6 +313,8 @@ private fun HealthSection(settings: WatchSettings, onChange: (WatchSettings) -> 
                 onChange(settings.copy(heartRateAlarm = heartRate.copy(limitBpm = it)))
             }
         }
+    }
+    Section(title = "Measurements", icon = R.drawable.ic_measure) {
         SwitchRow("Measure heart rate, blood pressure and SpO₂ every half hour", settings.autoMeasure) {
             onChange(settings.copy(autoMeasure = it))
         }
@@ -268,10 +352,10 @@ private fun <T> ChoiceChips(choices: List<T>, selected: T, label: (T) -> String,
 }
 
 @Composable
-private fun ProfileSection(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
+private fun ProfilePage(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     val profile = settings.profile
 
-    Section(title = "You", icon = R.drawable.ic_profile) {
+    Section(title = "Body", icon = R.drawable.ic_profile) {
         Text(
             "The watch uses these to work out distance and calories.",
             style = MaterialTheme.typography.bodySmall,
@@ -283,16 +367,18 @@ private fun ProfileSection(settings: WatchSettings, onChange: (WatchSettings) ->
         NumberField("Age", profile.age) { onChange(settings.copy(profile = profile.copy(age = it))) }
         NumberField("Height (cm)", profile.heightCm) { onChange(settings.copy(profile = profile.copy(heightCm = it))) }
         NumberField("Weight (kg)", profile.weightKg) { onChange(settings.copy(profile = profile.copy(weightKg = it))) }
+    }
+    Section(title = "Goal", icon = R.drawable.ic_steps) {
         NumberField("Daily step goal", profile.stepGoal) { onChange(settings.copy(profile = profile.copy(stepGoal = it))) }
     }
 }
 
 @Composable
-private fun UpdatesSection(updates: UpdateState, canInstall: Boolean, onCheckNow: () -> Unit) {
+private fun UpdatesPage(updates: UpdateState, canInstall: Boolean, onCheckNow: () -> Unit) {
     val context = LocalContext.current
     val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-    Section(title = "App updates", icon = R.drawable.ic_update) {
+    Panel {
         InfoRow("Installed", "build ${updates.installedBuild}")
         InfoRow("Last checked", updates.lastChecked?.format(timeFormat) ?: "-")
         Text(updates.message, style = MaterialTheme.typography.bodyMedium)
@@ -309,24 +395,8 @@ private fun UpdatesSection(updates: UpdateState, canInstall: Boolean, onCheckNow
 
 /** Credits, including the attribution the app icon's licence requires. */
 @Composable
-private fun AppearanceSection(onOpen: () -> Unit) {
-    Section(title = "Appearance", icon = R.drawable.ic_display) {
-        Text("Theme, colours and the moving background of this app.")
-        OutlinedButton(onClick = onOpen) { Text("Customise") }
-    }
-}
-
-@Composable
-private fun FirmwareSection(onOpen: () -> Unit) {
-    Section(title = "Watch firmware", icon = R.drawable.ic_update) {
-        Text("Back up the watch's own firmware with our dumper, and probe the board while it runs. Experimental.")
-        OutlinedButton(onClick = onOpen) { Text("Open") }
-    }
-}
-
-@Composable
-private fun AboutSection() {
-    Section(title = "About", icon = R.drawable.ic_about) {
+private fun AboutPage() {
+    Panel {
         Text("RetroWatch is an unofficial app for the KW18 watch. It isn't made by or linked to the watch's maker.")
         CreditLink(APP_ICON_CREDIT, APP_ICON_CREDIT_LINK)
         CreditLink(ICONS_CREDIT, ICONS_CREDIT_LINK)

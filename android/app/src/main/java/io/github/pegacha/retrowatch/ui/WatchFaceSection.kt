@@ -52,8 +52,8 @@ fun WatchFaceSection(settings: WatchSettings, batteryPercent: Int?, steps: Int?,
     val face = remember { loadBuiltInFace(context) }
     var part by rememberSaveable { mutableStateOf(FacePart.DIGITS) }
 
-    Section(title = "Watch face", icon = R.drawable.ic_display) {
-        if (face != null) {
+    if (face != null) {
+        Section(title = "Preview", icon = R.drawable.ic_tab_watch) {
             val preview = remember(settings.faceColour, settings.faceBackground, batteryPercent, steps) {
                 previewBitmap(face, settings.faceColour, settings.faceBackground, batteryPercent, steps)
             }
@@ -67,6 +67,8 @@ fun WatchFaceSection(settings: WatchSettings, batteryPercent: Int?, steps: Int?,
                     .clip(RoundedCornerShape(8.dp)),
             )
         }
+    }
+    Section(title = "Colours", icon = R.drawable.ic_display) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (option in FacePart.entries) {
                 val rgb = if (option == FacePart.DIGITS) settings.faceColour else settings.faceBackground
