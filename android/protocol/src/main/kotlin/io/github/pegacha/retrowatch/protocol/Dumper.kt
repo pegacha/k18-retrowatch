@@ -306,6 +306,7 @@ enum class RestoreError(val code: Int, val label: String) {
     OWN_SECTOR_FAILED(17, "the image's first sector didn't rewrite"),
     NOT_KEPT(18, "only a kept image takes its own updates"),
     RELEASE_FAILED(19, "the other bank couldn't be freed"),
+    BATTERY_LOW(20, "the battery is under 20%: charge it first"),
     UNKNOWN(-1, "unknown error");
 
     companion object {

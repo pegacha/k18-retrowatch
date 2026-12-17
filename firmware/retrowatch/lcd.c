@@ -11,6 +11,7 @@
 #define RAM_SHORT_SIDE 132
 
 #define SLEEP_OUT_WAIT_MS 120
+#define POWER_ON_WAIT_MS 120  // the panel's power-up, as long as its other waits
 #define SOFT_RESET_WAIT_MS 150
 
 // Where the visible 160 x 80 starts in the panel's memory, per make. From the
@@ -221,7 +222,16 @@ static void send_table(const u8 *table, int length)
 
 void lcd_init(enum lcd_panel panel)
 {
-	// Out of reset first, as the stock firmware does it.
+	// Power first: the stock firmware drives PB3 high before each display
+	// set-up (0xEEF4, then 0x5BE8). Up to 17 RetroWatch left it alone, and
+	// on 17 the panel stopped showing anything (2026-12-17).
+	gpio_set_func(PIN_LCD_POWER, AS_GPIO);
+	gpio_set_input_en(PIN_LCD_POWER, 0);
+	gpio_write(PIN_LCD_POWER, 1);
+	gpio_set_output_en(PIN_LCD_POWER, 1);
+	sleep_ms(POWER_ON_WAIT_MS);
+
+	// Out of reset next, as the stock firmware does it.
 	gpio_set_func(PIN_LCD_RESET, AS_GPIO);
 	gpio_set_input_en(PIN_LCD_RESET, 0);
 	gpio_write(PIN_LCD_RESET, 1);

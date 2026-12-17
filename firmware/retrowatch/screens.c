@@ -501,7 +501,7 @@ static void show(enum screen screen)
 // Without a copy of it, a plain restart.
 static __attribute__((noinline)) void go_back_or_restart(void)
 {
-	int going_back = restore_can_go_back(restore_report);
+	int going_back = restore_can_go_back(restore_report) && battery_allows_flash_writes();
 	clear_screen();
 	lcd_draw_text(centred(10, 2), (LCD_HEIGHT - 2 * LCD_CHAR_HEIGHT) / 2, going_back ? "GOING BACK" : "RESTARTING",
 	              ACCENT, BACKGROUND, 2);

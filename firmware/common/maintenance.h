@@ -15,6 +15,7 @@ enum maintenance_opcode {
 	OP_READ        = 0x61,
 	OP_CRC         = 0x62,
 	OP_REBOOT      = 0x63,
+	OP_PIN_REPORT  = 0x64,  // each port's set-up and levels (the dumper answers it itself)
 	OP_CHIP_IDS    = 0x69,
 	OP_KEEP        = 0x6B,  // RetroWatch: make this image the one that boots
 	OP_GO_BACK     = 0x6C,  // RetroWatch: make the previous image boot, then restart
@@ -37,6 +38,10 @@ typedef int (*maintenance_send_fn)(const u8 *packet);
 // can_keep: 1 for an image with its own update path (RetroWatch), 0 for one
 // that only ever runs on trial (the dumper).
 void maintenance_init(restore_report_t *report, maintenance_send_fn send, int can_keep);
+
+// Keep, go back and the update preparation write flash. With a check set,
+// they're refused with RESTORE_ERR_BATTERY_LOW while it returns 0.
+void maintenance_set_write_check(int (*writes_allowed)(void));
 
 // Returns 1 if data[0] was a maintenance command (and has been answered).
 int maintenance_handle(const u8 *data, int length);

@@ -13,6 +13,11 @@ void battery_poll(void);
 
 int battery_percent(void);
 
+// Whether flash may be written for a keep, a go back or an update: not
+// below 20%. The SDK's flash.c warns that writes at a low supply voltage can
+// corrupt the flash; 20% is the owner's floor for updates.
+int battery_allows_flash_writes(void);
+
 // The smoothed voltage at the pin, in mV.
 int battery_millivolts(void);
 

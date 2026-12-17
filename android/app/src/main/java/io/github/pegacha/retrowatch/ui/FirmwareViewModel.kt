@@ -196,6 +196,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
             checks += batteryCheck(status)
         } else if (status.runningOurFirmware) {
             checks += SendCheck("The watch is stuck and takes updates", ourStatus?.updateAllowed == true)
+            checks += batteryCheck(status)
             checks += SendCheck("Image fits before our image (${(ourStatus?.let(::updateRoom) ?: 0) / 1024} KB)",
                 image != null && ourStatus != null && image.size <= updateRoom(ourStatus))
         } else {
@@ -214,17 +215,18 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * A warning, never a gate: the watch's battery isn't always known (RetroWatch before
-     * version 13 never reported it), and the update itself doesn't care.
+     * A gate: nothing is sent below [LOW_BATTERY], nor with the level unknown. Flash written at a
+     * low supply voltage can be corrupted (the SDK's flash.c warns about it), and RetroWatch
+     * from 18 refuses its own flash writes below the same level.
      */
     private fun batteryCheck(status: WatchStatus): SendCheck {
         val percent = status.batteryPercent
         val label = when {
-            percent == null -> "Battery level unknown: better on the charger"
-            percent < LOW_BATTERY -> "Battery low ($percent%): better on the charger"
-            else -> "Battery at $percent%"
+            percent == null -> "Battery level known (reconnect if it stays unknown)"
+            percent < LOW_BATTERY -> "Battery at $percent%: charge it to $LOW_BATTERY% first"
+            else -> "Battery at $percent% (at least $LOW_BATTERY%)"
         }
-        return SendCheck(label, percent != null && percent >= LOW_BATTERY, required = false)
+        return SendCheck(label, percent != null && percent >= LOW_BATTERY)
     }
 
     /** Sends the chosen image, if every required one of [sendChecks] passes. */
@@ -503,7 +505,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
 
     companion object {
         private const val TAG = "FirmwareViewModel"
-        /** The vendor app's own minimum for an update. */
+        /** The vendor app's own minimum for an update, and the owner's: below it nothing is sent. */
         private const val LOW_BATTERY = 20
         private const val MAX_PIN_CHANGES = 40
         private const val MAX_IMAGE_FILE = 512 * 1024

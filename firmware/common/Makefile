@@ -63,6 +63,17 @@ test-kw18-rescue:
 		-o $(BUILD_DIR)/test_kw18_install test/test_kw18_install.c
 	$(BUILD_DIR)/test_kw18_install --rescue "$(WATCH_FLASH)" "$(STUCK_IMAGE)" "$(KW18_DUMP)" $(KW18_IMAGE)
 
+# A kept RetroWatch sent the catalog's image the normal way, from a copy of
+# its flash read over Bluetooth, with every power cut. RUNNING_IMAGE is the
+# packed image the watch runs (for its layout).
+#   make test-kw18-update WATCH_FLASH=/path/to/read.bin RUNNING_IMAGE=/path/to/image.bin
+test-kw18-update:
+	@test -n "$(WATCH_FLASH)" -a -n "$(RUNNING_IMAGE)" || (echo "Set WATCH_FLASH and RUNNING_IMAGE"; exit 1)
+	@mkdir -p $(BUILD_DIR)
+	gcc -std=gnu99 -O2 -Wall -Wno-unused-parameter -I ../retrowatch -I test/shim \
+		-o $(BUILD_DIR)/test_kw18_install test/test_kw18_install.c
+	$(BUILD_DIR)/test_kw18_install --update "$(WATCH_FLASH)" "$(RUNNING_IMAGE)" "$(KW18_DUMP)" $(KW18_IMAGE)
+
 clean:
 	rm -rf $(BUILD_DIR)
 

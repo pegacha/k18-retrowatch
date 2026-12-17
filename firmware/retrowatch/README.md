@@ -111,6 +111,12 @@ spare flash for a staging area: the two banks (`0x00000` and `0x20000`, up
 to `0x1C000` bytes each) and the stock firmware's graphics and data fill the
 rest. So the update replaces the previous firmware.
 
+From 18, nothing that writes flash starts below 20% battery: keep, go back
+and the update preparation answer error 20, the 10 s hold only restarts,
+and the app doesn't send. The SDK's `flash.c` warns that writes at a low
+supply voltage can corrupt the flash. An update already running isn't cut
+short.
+
 1. The app sends `6D` (prepare). RetroWatch forgets its saved copy of the
    previous firmware and zeroes that bank's flag. RetroWatch's own flag
    stays valid throughout.
@@ -260,6 +266,12 @@ write flash, each with the callers allowed to start it.
   by sending 16 from 15 on the KW18's own flash. The search now skips every
   bank inside this image or inside an image it already found, and
   `make test` also runs the update path with 16's layout.
+- **PB3 powers the display.** The stock firmware drives it high before
+  every display set-up (`0xEEF4`, then `0x5BE8`). RetroWatch up to 17
+  never touched it, and the panel worked only on whatever PB3 was left at:
+  on 17 the backlight came on over a blank panel, while commands, find and
+  the motor all worked (2026-12-17). From 18 it's driven high first, with
+  120 ms for the panel to power up.
 - **Writes must take their data from RAM.** The SDK's flash driver reads
   the data while the flash is busy taking the write command, so data that
   sits in flash comes back as garbage in mid-command (its `flash.c` says
@@ -310,7 +322,9 @@ battery level (service `0x180F`, `0x2A19`) can be read as on the stock
 firmware.
 
 Maintenance (shared with the dumper; layouts in `firmware/dumper/README.md`):
-`60` status, `61` read flash, `62` CRC, `63` restart, `69` chip IDs. Then
+`60` status, `61` read flash, `62` CRC, `63` restart, `64` pin report
+(registers only: for each port, input level, input enable, output enable
+with 1 = off, output latch, plain-GPIO bits; from 18), `69` chip IDs. Then
 RetroWatch's own:
 
 | Op | Command | Reply |

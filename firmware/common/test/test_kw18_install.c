@@ -19,8 +19,13 @@
 // and checks that sending a fixed image puts the watch right: the SDK's
 // rescue write into bank 0, the new image's first start, and its keep.
 //
-// Build and run: make test-kw18, test-kw18-next or test-kw18-rescue in
-// firmware/common.
+// With --update it starts from a flash read off the watch with a kept
+// RetroWatch, and sends it the next image the normal way: the update gate's
+// preparation, the SDK's update into the other bank, the new image's first
+// start and its keep.
+//
+// Build and run: make test-kw18, test-kw18-next, test-kw18-rescue or
+// test-kw18-update in firmware/common.
 
 #include <setjmp.h>
 #include <stdio.h>
@@ -663,14 +668,88 @@ static int rescue(char **paths)
 	return 0;
 }
 
+// ---------------------------------------------------------------------------
+// The normal update, from the watch as read.
+
+static int update_from_watch(char **paths)
+{
+	u32 size;
+	load(paths[0], written, FLASH_BYTES, &size);
+	if (size != FLASH_BYTES) {
+		fail("the watch's flash isn't 512 KB");
+	}
+	// The packed image gives the layout; the watch's copy carries the identity
+	// the app wrote in, so the bytes come from the flash. The next image is
+	// the one given; when it's the same file sent again, one code byte
+	// differs here only so that the model can tell the two copies apart (the
+	// restore never reads code).
+	load(paths[1], images[RW], BANK_ROOM, &image_size[RW]);
+	find_layout(RW);
+	u32 bank;
+	set_flash(written);
+	if (!rom_bank(&bank)) {
+		fail("nothing on the read flash would boot");
+	}
+	for (u32 i = 0; i < image_size[RW]; ++i) {
+		int ours = (i >= 8 && i < 12) || (i >= backup_at[RW] && i < backup_at[RW] + 0x3000);
+		if (!ours) {
+			images[RW][i] = written[bank + i];
+		}
+	}
+	load(paths[3], images[RW_NEXT], BANK_ROOM, &image_size[RW_NEXT]);
+	find_layout(RW_NEXT);
+	if (image_size[RW_NEXT] == image_size[RW] && memcmp(images[RW_NEXT] + 0x100, images[RW] + 0x100, 0x100) == 0) {
+		images[RW_NEXT][0x100] ^= 0x01;
+	}
+	static u8 original[FLASH_BYTES];
+	load(paths[2], original, FLASH_BYTES, &size);
+	image_size[STOCK] = original[0x18] | original[0x19] << 8 | original[0x1A] << 16;
+	memcpy(images[STOCK], original, image_size[STOCK]);
+	memcpy(images[STOCK] + 8, "KNLT", 4);
+
+	scenario = "the watch as read";
+	cut_at = 0;
+	if (setjmp(power_lost) != 0) {
+		fail("power lost without a cut");
+	}
+	long before = operations;
+	if (boot(NOTHING, NO_IMAGE) != RW || report.state != RESTORE_KEPT || operations != before) {
+		fail("the read flash doesn't start a kept RetroWatch without writing");
+	}
+	printf("ok   %-48s kept, from %05X, nothing written\n", scenario, booted_bank);
+
+	static u8 sent[FLASH_BYTES], kept[FLASH_BYTES];
+	const phase_t send = {"the update into the other bank", UPDATE, RW_NEXT, RW, {RW, RW}};
+	const phase_t keep = {"keep the update", KEEP, NO_IMAGE, RW_NEXT, {RW, RW_NEXT}};
+	run_phase(&send, written);
+	memcpy(sent, written, FLASH_BYTES);
+	advance(&send, sent);
+	run_phase(&keep, sent);
+	memcpy(kept, sent, FLASH_BYTES);
+	advance(&keep, kept);
+
+	set_flash(kept);
+	scenario = "the kept update restarts";
+	if (settle(0) != RW_NEXT || report.state != RESTORE_KEPT) {
+		fail("the kept update didn't start kept");
+	}
+	printf("ok   %-48s kept, from %05X, nothing written\n", scenario, booted_bank);
+	printf("all passed: %ld image start-ups from the watch's own flash\n", runs);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 6 && strcmp(argv[1], "--rescue") == 0) {
 		return rescue(argv + 2);
 	}
+	if (argc == 6 && strcmp(argv[1], "--update") == 0) {
+		return update_from_watch(argv + 2);
+	}
 	if (argc != 4 && argc != 5) {
 		printf("usage: %s TARGET_FLASH RETROWATCH_IMAGE ORIGINAL_DUMP [NEXT_IMAGE]\n"
-		       "       %s --rescue WATCH_FLASH STUCK_IMAGE ORIGINAL_DUMP RESCUE_IMAGE\n", argv[0], argv[0]);
+		       "       %s --rescue WATCH_FLASH STUCK_IMAGE ORIGINAL_DUMP RESCUE_IMAGE\n"
+		       "       %s --update WATCH_FLASH RUNNING_IMAGE ORIGINAL_DUMP NEXT_IMAGE\n", argv[0], argv[0], argv[0]);
 		return 1;
 	}
 	u32 size;

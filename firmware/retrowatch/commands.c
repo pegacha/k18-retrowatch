@@ -143,6 +143,7 @@ void commands_init(restore_report_t *report, const u8 info[DEVICE_INFO_SIZE])
 {
 	memcpy(device_info, info, PACKET_SIZE);
 	maintenance_init(report, send_packet, 1);
+	maintenance_set_write_check(battery_allows_flash_writes);
 }
 
 void commands_handle(const u8 *data, int length)

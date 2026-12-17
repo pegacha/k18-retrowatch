@@ -9,6 +9,7 @@
 #define PIN_LCD_CS         GPIO_PA1   // low during a transfer
 #define PIN_LCD_DC         GPIO_PC6   // low = command, high = data
 #define PIN_LCD_BACKLIGHT  GPIO_PA2   // high = on
+#define PIN_LCD_POWER      GPIO_PB3   // high = on: the stock firmware drives it high before every display set-up (0xEEF4)
 #define PIN_LCD_MOSI       GPIO_PC3
 #define PIN_LCD_CLOCK      GPIO_PC5
 

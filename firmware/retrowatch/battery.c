@@ -17,6 +17,8 @@ static const u16 kLevels[] = {
 };
 #define LEVEL_COUNT (sizeof kLevels / sizeof kLevels[0])
 
+#define MIN_PERCENT_FOR_WRITES 20
+
 static int millivolts;
 static int percent;
 static u32 last_reading;
@@ -70,4 +72,9 @@ int battery_percent(void)
 int battery_millivolts(void)
 {
 	return millivolts;
+}
+
+int battery_allows_flash_writes(void)
+{
+	return percent >= MIN_PERCENT_FOR_WRITES;
 }

@@ -43,6 +43,7 @@ enum restore_error {
 	RESTORE_ERR_OWN_SECTOR_FAILED,      // keep: this image's first sector didn't rewrite
 	RESTORE_ERR_NOT_KEPT,               // release: only a kept image gives up the other bank
 	RESTORE_ERR_RELEASE_FAILED,         // release: a write didn't stick
+	RESTORE_ERR_BATTERY_LOW,            // keep, go back, update: the battery is too low to write flash
 };
 
 // What happened, for the status command. Sent as-is over Bluetooth, so the

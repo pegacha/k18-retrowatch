@@ -117,6 +117,8 @@ void maintenance_request_reboot(void)
 	reboot_requested_at = clock_time();
 }
 
+static int (*writes_allowed)(void);  // see maintenance_set_write_check()
+
 static void request_reboot(void)
 {
 	u8 packet[PACKET_SIZE] = {OP_REBOOT};
@@ -131,15 +133,22 @@ static void reply_result(u8 opcode, int error)
 	send_packet(packet);
 }
 
+static int writes_refused(void)
+{
+	return writes_allowed != NULL && !writes_allowed();
+}
+
 static __attribute__((noinline)) void keep_image(void)
 {
-	reply_result(OP_KEEP, restore_report->state == RESTORE_KEPT
-		? RESTORE_OK : restore_keep(restore_report));
+	int error = restore_report->state == RESTORE_KEPT ? RESTORE_OK
+		: writes_refused() ? RESTORE_ERR_BATTERY_LOW
+		: restore_keep(restore_report);
+	reply_result(OP_KEEP, error);
 }
 
 static __attribute__((noinline)) void go_back(void)
 {
-	int error = restore_go_back(restore_report);
+	int error = writes_refused() ? RESTORE_ERR_BATTERY_LOW : restore_go_back(restore_report);
 	reply_result(OP_GO_BACK, error);
 	if (error == RESTORE_OK) {
 		maintenance_request_reboot();
@@ -151,14 +160,37 @@ static __attribute__((noinline)) void go_back(void)
 static void prepare_update(void)
 {
 	u8 packet[PACKET_SIZE] = {OP_UPDATE};
-	packet[1] = update_gate_prepare();
+	enum update_gate_state gate = update_gate_state();
+	int started = gate == GATE_PREPARING || gate == GATE_OPEN;
+	packet[1] = !started && writes_refused() ? RESTORE_ERR_BATTERY_LOW : update_gate_prepare();
 	packet[2] = update_gate_state();
 	packet[3] = update_gate_sectors_done();
 	packet[4] = update_gate_sector_count();
 	send_packet(packet);
 }
 
+// Replies [OP_PIN_REPORT, then per port A, B, C: input level, input enable,
+// output enable (1 = off), output latch, plain-GPIO bits]: registers only.
+static void reply_pin_report(void)
+{
+	u8 packet[PACKET_SIZE] = {OP_PIN_REPORT};
+	for (int port = 0; port < 3; ++port) {
+		u32 base = 0x580 + port * 8;
+		packet[1 + port * 5 + 0] = REG_ADDR8(base + 0);
+		packet[1 + port * 5 + 1] = REG_ADDR8(base + 1);
+		packet[1 + port * 5 + 2] = REG_ADDR8(base + 2);
+		packet[1 + port * 5 + 3] = REG_ADDR8(base + 3);
+		packet[1 + port * 5 + 4] = REG_ADDR8(base + 6);
+	}
+	send_packet(packet);
+}
+
 // ---------------------------------------------------------------------------
+
+void maintenance_set_write_check(int (*check)(void))
+{
+	writes_allowed = check;
+}
 
 void maintenance_init(restore_report_t *report, maintenance_send_fn send, int can_keep)
 {
@@ -178,6 +210,7 @@ int maintenance_handle(const u8 *data, int length)
 	case OP_CRC:      reply_crc(args); return 1;
 	case OP_REBOOT:   request_reboot(); return 1;
 	case OP_CHIP_IDS: reply_chip_ids(); return 1;
+	case OP_PIN_REPORT: reply_pin_report(); return 1;
 	default:          break;
 	}
 	if (!keep_supported) {
