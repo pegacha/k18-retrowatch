@@ -53,7 +53,6 @@ enum screen {
 
 static restore_report_t *restore_report;
 static enum screen current;
-static int panel = LCD_PANEL_TYPE9;  // the KW18's panel; see lcd.h
 static int lit;
 static u32 lit_since;
 static u32 last_draw;
@@ -262,15 +261,11 @@ static void draw_info(void)
 		add_number(end, restore_report->error);
 	}
 
-	end = add_text(lines[2], "PANEL ");
-	end = add_number(end, panel + 1);
-	end = add_text(end, " OF ");
-	end = add_number(end, LCD_PANEL_COUNT);
 	if (update_gate_state() == GATE_PREPARING) {
-		end = add_text(end, "  ERASING ");
+		end = add_text(lines[2], "ERASING ");
 		add_number(end, update_gate_sectors_done() * 100 / update_gate_sector_count());
 	} else {
-		add_text(end, update_gate_allowed() ? "  UPDATES ON" : "");
+		add_text(lines[2], update_gate_allowed() ? "UPDATES ON" : "");
 	}
 
 	end = add_text(lines[3], bluetooth_connected() ? "LINK ON" : "LINK OFF");
@@ -362,14 +357,6 @@ static void handle_input(enum input_event event)
 		go_back_or_restart();
 		return;
 	}
-	if (event == INPUT_HOLD) {
-		// Works with the screen dark too: a wrong init table may be why.
-		panel = (panel + 1) % LCD_PANEL_COUNT;
-		lcd_init(panel);
-		finding = 0;
-		show(current);
-		return;
-	}
 	if (finding) {
 		finding = 0;
 		motor_stop();
@@ -397,7 +384,7 @@ void screens_init(restore_report_t *report)
 {
 	restore_report = report;
 	face_load(face_builtin, face_builtin_size);
-	lcd_init(panel);
+	lcd_init(LCD_PANEL_TYPE9);  // the KW18's panel; see lcd.h
 	show(SCREEN_CLOCK);
 }
 

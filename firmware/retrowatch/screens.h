@@ -3,12 +3,11 @@
 // Screens, in the order a button press steps through them:
 //   clock    the face (face.h): time, date, steps, weather, link, battery;
 //   message  the latest phone notification; touch turns the page;
-//   info     version, restore state, display panel, link, inputs, battery
+//   info     version, restore state, update gate, link, inputs, battery
 //            and the step sensor.
 //
-// Any input lights the screen for 10 s. Holding the button 3 s tries the
-// next display init table (lcd.h); holding it 10 s restarts the watch,
-// which brings the stock firmware back.
+// Any input lights the screen for 10 s. Holding the button 10 s goes back
+// to the previous firmware, or restarts the watch.
 #pragma once
 
 #include "restore.h"

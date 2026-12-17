@@ -51,8 +51,7 @@ weather again when it connects.
 | Input | What |
 |---|---|
 | Button press | next screen: face, message, info |
-| Button held 3 s | next display init table (if the picture is dark, upside down, shifted or in the wrong colours), as soon as 3 s are up; the info screen shows which |
-| Button held 10 s | go back to the previous firmware, or restart if there's nothing to go back to (it passes the 3 s hold on the way) |
+| Button held 10 s | go back to the previous firmware, or restart if there's nothing to go back to. Releasing earlier than 10 s (after 3 s) does nothing |
 | Touch | next message page |
 | Any input during "find my watch" | stops it (screen and motor) |
 
