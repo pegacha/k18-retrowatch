@@ -14,9 +14,8 @@
 # version first and runs that instead if it changed.
 #
 # Before running: wire the StickS3 to the watch (G1 to SWS, GND to GND), plug
-# the StickS3 into this PC, and put the watch's original dump (the one taken
-# before any RetroWatch ran) in Downloads, on the Desktop or in
-# %USERPROFILE%\kw18-flash. Needs Python 3 on the PATH.
+# the StickS3 into this PC. Needs Python 3 on the PATH. The watch's original
+# dump comes from the repository (firmware/stock).
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"  # makes Invoke-WebRequest much faster
@@ -98,35 +97,6 @@ function Get-Source {
     Invoke-WebRequest "${Url}?$cacheBuster" -OutFile $File -UseBasicParsing
 }
 
-# The watch's original dump, found by its SHA-256 among the 512 KB files in the
-# usual places. Asks for its path if it isn't there.
-function Find-OriginalDump {
-    $places = @($workFolder, (Join-Path $HOME "Downloads"), (Join-Path $HOME "Desktop"),
-                (Join-Path $HOME "Documents"), (Get-Location).Path)
-    foreach ($place in $places) {
-        if (-not (Test-Path $place)) {
-            continue
-        }
-        $candidates = Get-ChildItem -Path $place -Filter *.bin -Recurse -Depth 2 -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Length -eq $flashSize }
-        foreach ($file in $candidates) {
-            if ((Get-FileHash $file.FullName -Algorithm SHA256).Hash -eq $originalDumpSha256) {
-                return $file.FullName
-            }
-        }
-    }
-    while ($true) {
-        Write-Host ""
-        Write-Host "The watch's original dump (kw18-flash-20261216-1934.bin) wasn't found." -ForegroundColor Yellow
-        $path = (Read-Host "Drag it into this window, or type its path, then press Enter").Trim('"', "'", " ")
-        if ((Test-Path $path -PathType Leaf) -and
-            (Get-FileHash $path -Algorithm SHA256).Hash -eq $originalDumpSha256) {
-            return $path
-        }
-        Write-Host "That isn't the original dump (its SHA-256 doesn't match)."
-    }
-}
-
 # Installs a Python package only if it isn't there already.
 function Install-PythonPackage {
     param([string]$Python, [string]$Package, [string]$Module)
@@ -180,9 +150,15 @@ try {
     Write-Host "`n== Checking pyserial"
     Install-PythonPackage $python "pyserial" "serial"
 
-    Write-Host "`n== Finding the watch's original dump"
-    $original = Find-OriginalDump
-    Write-Host "Found: $original"
+    Write-Host "`n== Getting the watch's original dump"
+    $original = "kw18-flash-20261216.bin"
+    if (-not ((Test-Path $original) -and (Get-FileHash $original -Algorithm SHA256).Hash -eq $originalDumpSha256)) {
+        Get-Source "$repositoryUrl/firmware/stock/$original" $original
+    }
+    if ((Get-FileHash $original -Algorithm SHA256).Hash -ne $originalDumpSha256) {
+        throw "The downloaded dump's SHA-256 doesn't match. Run this again."
+    }
+    Write-Host "Original dump: $original (SHA-256 checked)"
 
     Write-Host "`n== Checking the StickS3"
     $port = Wait-StickPort

@@ -27,9 +27,6 @@ on the original dump, with every power cut, by `make test-kw18` in
 You need:
 - a Windows PC with Python 3 on the PATH (python.org, tick "Add to PATH");
 - the M5StickS3 and its USB-C cable;
-- the watch's original dump, `kw18-flash-20261216-1934.bin` (SHA-256
-  `7534b176…54ba61`), copied to the PC's Downloads or Desktop folder. It's
-  private, so it isn't in this repo;
 - the watch opened, with a thin wire soldered to its SWS pad and one to GND.
 
 Steps:
