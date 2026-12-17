@@ -7,6 +7,8 @@ import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.LinkSettings
 import io.github.pegacha.retrowatch.ble.WatchConnection
 import io.github.pegacha.retrowatch.data.WatchPreferences
+import io.github.pegacha.retrowatch.protocol.DumperCommands
+import io.github.pegacha.retrowatch.protocol.DumperReply
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.protocol.Opcode
 import io.github.pegacha.retrowatch.protocol.ReplyParser
@@ -17,8 +19,11 @@ import io.github.pegacha.retrowatch.protocol.WatchReply
 import io.github.pegacha.retrowatch.protocol.WeatherReport
 import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -182,11 +187,12 @@ class WatchManager(
      */
     suspend fun sendFirmwareUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): String? {
         if (!isConnected) return "not connected"
-        val windowMs = if (_status.value.deviceInfo?.firmware == WatchFirmware.STOCK) {
-            STOCK_UPDATE_WINDOW_MS
-        } else {
-            OUR_UPDATE_WINDOW_MS
-        }
+        val toStock = _status.value.deviceInfo?.firmware == WatchFirmware.STOCK
+        val windowMs = if (toStock) STOCK_UPDATE_WINDOW_MS else OUR_UPDATE_WINDOW_MS
+        // The stock firmware gets the vendor app's pace. Ours runs a 60 ms link and has room
+        // for 8 incoming packets: unpaced, Android packs about 5 into each connection event,
+        // and RetroWatch stopped answering about 40 packets in (2026-12-17).
+        val pauseMs = if (toStock) WatchConnection.PACKET_PAUSE_MS else OUR_PACKET_PAUSE_MS
         _status.update { it.copy(updating = true) }
         try {
             waitForSettledLink()?.let { return it }
@@ -199,7 +205,7 @@ class WatchManager(
             var from = 0
             var resumes = 0
             while (true) {
-                val stopped = connection.writeUpdate(body, from) { sent ->
+                val stopped = connection.writeUpdate(body, from, pauseMs) { sent ->
                     confirmed = sent
                     onProgress(sent)
                 }
@@ -209,7 +215,7 @@ class WatchManager(
                 if (timeLeftMs < MIN_TIME_TO_RESUME_MS) return "$stopped, too late in the watch's time limit to carry on"
                 resumes++
                 connection.log.add("Update: $stopped; reconnecting to carry on (try $resumes of $MAX_RESUMES)")
-                reconnectForResume(timeLeftMs)?.let { return "$stopped; $it" }
+                reconnectForResume(timeLeftMs, toStock)?.let { return "$stopped; $it" }
                 from = TelinkOta.resumeIndex(confirmed)
             }
             connection.refreshServicesOnNextConnection()
@@ -223,17 +229,47 @@ class WatchManager(
     }
 
     /**
-     * Gets a fresh link to a watch in the middle of an update, and waits until it runs at a
-     * setting the watch asked for. Returns null when ready, or why not.
+     * Gets a fresh link to a watch in the middle of an update, waits until it runs at a setting
+     * the watch asked for, and checks the watch is still in the update: a restart loses it, and
+     * then carrying on is pointless. Returns null when ready, or why not.
      */
-    private suspend fun reconnectForResume(timeLeftMs: Long): String? {
+    private suspend fun reconnectForResume(timeLeftMs: Long, toStock: Boolean): String? {
         connection.restartLink()
         val waitMs = minOf(RECONNECT_TIMEOUT_MS, timeLeftMs - MIN_TIME_TO_RESUME_MS / 2)
         val ready = withTimeoutOrNull(waitMs) {
             connection.state.first { it == ConnectionState.READY }
         }
         if (ready == null) return "the watch didn't come back in time"
-        return waitForSettledLink(quietMs = STUCK_QUIET_PAUSE_MS, accept = ::isWatchSetting)
+        if (toStock) {
+            // The stock firmware asks for its update setting while an update is under way, and
+            // for its slow one once it has restarted.
+            waitForSettledLink(quietMs = STUCK_QUIET_PAUSE_MS) { isSlowSetting(it) || isUpdateSetting(it) }
+                ?.let { return it }
+            val settings = connection.linkSettings.value
+            if (settings == null || !isUpdateSetting(settings)) return RESTARTED
+        } else {
+            waitForSettledLink(quietMs = STUCK_QUIET_PAUSE_MS, accept = ::isWatchSetting)?.let { return it }
+            if (!updateGateStillOpen()) return RESTARTED
+        }
+        return null
+    }
+
+    /**
+     * Whether our firmware still takes the update: its gate is open until it restarts. Asks
+     * its status directly, since [sendDumperCommand] refuses while an update runs.
+     */
+    private suspend fun updateGateStillOpen(): Boolean = coroutineScope {
+        val answer = async(start = CoroutineStart.UNDISPATCHED) {
+            replies.first { it is DumperReply.Status } as DumperReply.Status
+        }
+        if (!connection.write(listOf(DumperCommands.status()))) {
+            answer.cancel()
+            return@coroutineScope false
+        }
+        val status = withTimeoutOrNull(STATUS_TIMEOUT_MS) { answer.await() }
+        if (status == null) answer.cancel()
+        connection.log.add("Update: the watch ${if (status?.updateAllowed == true) "still takes the update" else "no longer takes the update"}")
+        status?.updateAllowed == true
     }
 
     /**
@@ -362,5 +398,8 @@ class WatchManager(
         const val OUR_UPDATE_WINDOW_MS = 200_000L
         // Carrying on is only worth it with this much of the limit left.
         const val MIN_TIME_TO_RESUME_MS = 15_000L
+        const val STATUS_TIMEOUT_MS = 3_000L
+        const val OUR_PACKET_PAUSE_MS = 15L
+        const val RESTARTED = "the watch restarted, so the update has to start again"
     }
 }

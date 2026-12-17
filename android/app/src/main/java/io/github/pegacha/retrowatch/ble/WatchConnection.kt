@@ -213,10 +213,16 @@ class WatchConnection(
      * packet again. A "congested" confirmation means the packet was taken, so it counts as sent.
      *
      * Starts at packet [from]; anything but 0 carries on an update after a lost link (see
-     * [TelinkOta.resumeIndex]). [onProgress] gets the number written so far. Returns null when
-     * every packet is written, or why it stopped, as when the watch restarts.
+     * [TelinkOta.resumeIndex]). [pauseMs] is the wait after each data packet. [onProgress] gets
+     * the number written so far. Returns null when every packet is written, or why it stopped,
+     * as when the watch restarts.
      */
-    suspend fun writeUpdate(packets: List<ByteArray>, from: Int = 0, onProgress: (Int) -> Unit): String? {
+    suspend fun writeUpdate(
+        packets: List<ByteArray>,
+        from: Int = 0,
+        pauseMs: Long = PACKET_PAUSE_MS,
+        onProgress: (Int) -> Unit,
+    ): String? {
         val startedAt = System.currentTimeMillis()
         if (from == 0) {
             logEvent("Update: sending ${packets.size} packet(s)")
@@ -251,7 +257,7 @@ class WatchConnection(
                 logEvent("Update: $sent of ${packets.size} sent after ${System.currentTimeMillis() - startedAt} ms")
             }
             onProgress(sent)
-            delay(if (index == 0 && packets.size > 1) START_PAUSE_MS else PACKET_PAUSE_MS)
+            delay(if (index == 0 && packets.size > 1) START_PAUSE_MS else pauseMs)
         }
         return null
     }
@@ -559,18 +565,20 @@ class WatchConnection(
         _incomingPackets.tryEmit(value.copyOf())
     }
 
-    private companion object {
-        const val TAG = "WatchConnection"
-        const val OPERATION_TIMEOUT_MS = 5_000L
-        const val REFUSED = "Android refused to start the write"
-        const val NO_UPDATE_SERVICE = "Android's service list has no update service; reconnect and try again"
-        const val PROGRESS_LOG_EVERY = 32
-        /** The vendor app's waits: after the start packet, and between packets. */
-        const val START_PAUSE_MS = 3_000L
+    companion object {
+        /** The vendor app's wait between update packets. */
         const val PACKET_PAUSE_MS = 1L
-        const val WRITE_ATTEMPTS = 20
-        const val RETRY_DELAY_MS = 15L
-        const val FIRST_RETRY_DELAY_MS = 1_000L
-        const val MAX_RETRY_DELAY_MS = 30_000L
+
+        private const val TAG = "WatchConnection"
+        private const val OPERATION_TIMEOUT_MS = 5_000L
+        private const val REFUSED = "Android refused to start the write"
+        private const val NO_UPDATE_SERVICE = "Android's service list has no update service; reconnect and try again"
+        private const val PROGRESS_LOG_EVERY = 32
+        /** The vendor app's wait after the start packet. */
+        private const val START_PAUSE_MS = 3_000L
+        private const val WRITE_ATTEMPTS = 20
+        private const val RETRY_DELAY_MS = 15L
+        private const val FIRST_RETRY_DELAY_MS = 1_000L
+        private const val MAX_RETRY_DELAY_MS = 30_000L
     }
 }
