@@ -196,7 +196,10 @@ class WatchManager(
         _status.update { it.copy(updating = true) }
         try {
             waitForSettledLink()?.let { return it }
-            if (!toStock) speedUpLink()
+            if (!toStock) {
+                readWatchStatus()
+                speedUpLink()
+            }
             // The vendor app's closing 02 FF follows the end packet, which has already restarted
             // the watch; it's sent like the vendor app sends it, and its fate doesn't matter.
             val finish = packets.lastOrNull()?.takeIf { it.contentEquals(TelinkOta.FINISH) }
@@ -282,18 +285,39 @@ class WatchManager(
      * Whether our firmware still takes the update: its gate is open until it restarts. Asks
      * its status directly, since [sendDumperCommand] refuses while an update runs.
      */
-    private suspend fun updateGateStillOpen(): Boolean = coroutineScope {
+    private suspend fun updateGateStillOpen(): Boolean {
+        val status = readWatchStatus()
+        connection.log.add("Update: the watch ${if (status?.updateAllowed == true) "still takes the update" else "no longer takes the update"}")
+        return status?.updateAllowed == true
+    }
+
+    /**
+     * Asks our firmware for its status and logs it whole: whether it runs kept or came up in its
+     * rescue mode after a restart, and its start-up check's error, tell a stalled send's causes
+     * apart. Returns null when no answer came.
+     */
+    private suspend fun readWatchStatus(): DumperReply.Status? = coroutineScope {
         val answer = async(start = CoroutineStart.UNDISPATCHED) {
             replies.first { it is DumperReply.Status } as DumperReply.Status
         }
         if (!connection.write(listOf(DumperCommands.status()))) {
             answer.cancel()
-            return@coroutineScope false
+            return@coroutineScope null
         }
         val status = withTimeoutOrNull(STATUS_TIMEOUT_MS) { answer.await() }
-        if (status == null) answer.cancel()
-        connection.log.add("Update: the watch ${if (status?.updateAllowed == true) "still takes the update" else "no longer takes the update"}")
-        status?.updateAllowed == true
+        if (status == null) {
+            answer.cancel()
+            connection.log.add("Update: no status from the watch")
+        } else {
+            connection.log.add(
+                "Update: watch status: %s; error: %s; own bank 0x%05X; other bank 0x%05X (%s); updates %s".format(
+                    status.state.label, status.error.label, status.ownBank, status.stockBank,
+                    if (status.banksKnown) "known" else "unknown",
+                    if (status.updateAllowed) "open" else "closed",
+                ),
+            )
+        }
+        status
     }
 
     /**
