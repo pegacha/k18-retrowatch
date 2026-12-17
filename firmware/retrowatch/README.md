@@ -7,7 +7,7 @@ device-info reply. The stock firmware reports 2806. Our images report
 something below 100: the dumper 1, RetroWatch `FIRMWARE_VERSION` from
 `version.h`. Features only RetroWatch has are offered only while it runs.
 
-What it does so far (version 14; versions 11 and 13 have run on the watch):
+What it does so far (version 15; versions 11 and 13 have run on the watch):
 
 - the display: the 160 × 80 pixels the stock firmware uses, its reset line
   held high and the init tables copied from the stock firmware, each with
@@ -171,8 +171,16 @@ write flash, each with the callers allowed to start it.
   stock firmware's set-up, but haven't run under this firmware. A missing or
   silent accelerometer only stops the step count: every I2C wait gives up
   after 2 ms.
-- **The update path hasn't run on a watch yet.** The first real update is
-  the test. Do it on the charger, with the phone next to the watch.
+- **The start-up search from bank 0.** Run from bank 0, the restore looks
+  for the previous image in every 64 KB bank: one whose `KNLT` marker has
+  been cleared (zeros pass, as the stock update clears all four bytes) and
+  whose size fits in the flash. Up to version 14 the size test added the
+  size to the bank's address in 32 bits, so data starting with zeros and a
+  size word of `FFFFFF00` wrapped round and passed. On the KW18, 0x30000
+  and 0x50000 look like that: RetroWatch 13, the first of ours to run from
+  bank 0, found three "previous images" and stopped in its rescue mode
+  (error 6), where an update can't land (2026-12-17). Version 15 compares
+  the size with the room left in the flash.
 - **A half-finished erase.** As with the dumper, a cell caught halfway
   through an erase could in theory read `0x4B`. The keep's rewrite of its
   own first sector and the go-back rewrite are the two short erases where

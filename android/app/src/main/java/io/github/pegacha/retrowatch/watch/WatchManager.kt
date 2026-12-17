@@ -315,9 +315,12 @@ class WatchManager(
                 continue
             }
             val hex = header.joinToString("") { "%02x".format(it) }
+            val counts = FlashBanks.looksLikePreviousImage(bank, header)
+            val countedUpTo14 = FlashBanks.looksLikePreviousImage(bank, header, sizeWrapsAround = true)
             val verdict = when {
                 bank == 0 -> "this firmware"
-                FlashBanks.looksLikePreviousImage(bank, header) -> "counts as a previous image"
+                counts -> "counts as a previous image"
+                countedUpTo14 -> "counts as a previous image for RetroWatch 14 and older only"
                 else -> "not an image"
             }
             connection.log.add("Bank 0x%05X: %s (%s)".format(bank, hex, verdict))

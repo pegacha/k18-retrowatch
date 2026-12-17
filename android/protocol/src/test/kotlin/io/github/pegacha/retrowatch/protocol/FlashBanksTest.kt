@@ -30,6 +30,15 @@ class FlashBanksTest {
     }
 
     @Test
+    fun zerosWithAWrappingSizeCountedOnlyForOlderFirmware() {
+        // The KW18's 0x30000 and 0x50000: RetroWatch 13 counted them, 15 doesn't
+        val zeros = header("00000000000000000000000000000000000000000000000000ffffff00000000")
+        assertFalse(FlashBanks.looksLikePreviousImage(0x50000, zeros))
+        assertTrue(FlashBanks.looksLikePreviousImage(0x50000, zeros, sizeWrapsAround = true))
+        assertTrue(FlashBanks.looksLikePreviousImage(0x30000, zeros, sizeWrapsAround = true))
+    }
+
+    @Test
     fun zerosWithAPlausibleSizeCount() {
         // The marker test only asks for no bits outside "KNLT", so zeroed data passes it
         val zeros = header("000000000000000000000000000000000000000000000000" + "0030000000000000")

@@ -44,6 +44,7 @@ static u8 status_register;      // flash status: protection bits
 static long stuck_erase = -1;   // a sector whose erase silently does nothing
 static long stuck_program = -1; // an address whose program silently does nothing
 static int marker_tail_kept;    // the update zeroed only the flag byte
+static int zeroed_data;         // other banks start with zeros and a size word of FFFFFF00
 
 static long operations;
 static long cut_at;             // operation number that loses power, 0 = never
@@ -220,6 +221,14 @@ static void set_up(u32 stock_at, u32 dumper_at)
 	random_state = 12345;
 
 	fill_random(flash, FLASH_BYTES);  // fonts, settings: must never change
+	if (zeroed_data) {
+		// As on the KW18 at 0x30000 and 0x50000: zeros pass the marker
+		// test, and the size word wraps a 32-bit end address around.
+		for (u32 bank = 0x50000; bank <= 0x60000; bank += 0x10000) {
+			memset(flash + bank, 0, 0x19);
+			memset(flash + bank + 0x19, 0xFF, 7);
+		}
+	}
 
 	fill_random(stock_image, STOCK_SIZE);
 	memcpy(stock_image + 8, "KNLT", 4);
@@ -340,6 +349,10 @@ int main(void)
 	marker_tail_kept = 1;
 	every_power_cut("update zeroed only the flag byte", 0, SECOND_BANK);
 	marker_tail_kept = 0;
+
+	zeroed_data = 1;
+	every_power_cut("zero-filled data in other banks", SECOND_BANK, 0);
+	zeroed_data = 0;
 
 	set_up(0, SECOND_BANK);
 	status_register = 0x04;

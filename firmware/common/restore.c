@@ -281,11 +281,13 @@ static int looks_like_zeroed_image(u32 bank, u32 own_bank, u32 *size)
 		}
 	}
 
+	// Compared with the room left rather than as an end address: a size word
+	// of FFFFFF00 (zero-filled data) would wrap that round to a small number.
 	*size = read_word(bank + SIZE_OFFSET);
-	u32 end = bank + *size;
-	if (*size < 2 * SECTOR_SIZE || end > FLASH_SIZE) {
+	if (*size < 2 * SECTOR_SIZE || *size > FLASH_SIZE - bank) {
 		return 0;
 	}
+	u32 end = bank + *size;
 	if (bank < own_bank && end > own_bank) {
 		return 0;  // would run into this image
 	}
