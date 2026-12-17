@@ -87,7 +87,8 @@ Two wires, from the StickS3's Hat header (the 16-pin header on top):
 | GND (header pin 1) | GND (the board's -5V pad is probably ground: check with a meter) |
 | **G1** (header pin 7) | **SWS, chip pin 1** |
 
-- The board has an SWS test pad next to a GND pad. Otherwise, pin 1 is the
+- On the KW18 the SWS pad is on the back of the board, labelled `SWS`. The
+  unlabelled pad by the right-hand screw is ground, not SWS. Otherwise, pin 1 is the
   corner next to the dot on the chip: solder a thin wire to the pin or to a
   via that leads to it.
 - A 330 Ω to 1 kΩ resistor in series with SWS is safer, in case the watch's
