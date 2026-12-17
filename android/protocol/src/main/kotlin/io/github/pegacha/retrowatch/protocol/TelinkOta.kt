@@ -14,6 +14,12 @@ package io.github.pegacha.retrowatch.protocol
  *
  * The SDK gives the transfer a time limit from [START]. When it runs out, the KW18's stock
  * firmware stays on its update screen instead of restarting; an end packet gets it out.
+ *
+ * A dropped link doesn't end the update on the watch: it keeps the last index it wrote. A data
+ * packet at or below that index is ignored, the next one is written, and only a gap (or a bad
+ * CRC-16) makes it erase what it got and restart with the old firmware. So a send can carry on
+ * after a reconnection from a little before the last packet Android confirmed ([resumeIndex]),
+ * as long as [START] isn't sent again: that would start the count afresh.
  */
 object TelinkOta {
     const val DATA_SIZE = 16
@@ -46,6 +52,18 @@ object TelinkOta {
             inverted.toByte(), (inverted shr 8).toByte(),
         )
     }
+
+    /**
+     * Packets Android may have confirmed without the watch having them yet: its controller
+     * queues a few. Going back this far costs a second at most, since repeats are ignored.
+     */
+    const val RESUME_BACKTRACK = 64
+
+    /**
+     * Where to carry on an update after a lost link, as an index into [allPackets], given how
+     * many packets Android confirmed. Never 0: [START] must not go again.
+     */
+    fun resumeIndex(confirmed: Int): Int = maxOf(1, confirmed - RESUME_BACKTRACK)
 
     /** Every packet of one update, start to finish, as the vendor app sends them. */
     fun allPackets(image: ByteArray): List<ByteArray> {

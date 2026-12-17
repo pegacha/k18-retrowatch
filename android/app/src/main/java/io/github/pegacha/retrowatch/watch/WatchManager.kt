@@ -1,6 +1,7 @@
 package io.github.pegacha.retrowatch.watch
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import io.github.pegacha.retrowatch.ble.ConnectionState
 import io.github.pegacha.retrowatch.ble.LinkSettings
@@ -174,17 +175,43 @@ class WatchManager(
      * until it's over, and the update itself waits for [waitForSettledLink] first. Once every
      * packet is out the watch restarts, possibly into new firmware, so the next connection reads
      * its services afresh. Returns null when every packet went out, or why it stopped.
+     *
+     * When the link stalls or drops part-way, it reconnects and carries on (see
+     * [TelinkOta.resumeIndex]), up to [MAX_RESUMES] times and while the watch's time limit for
+     * the update has room left.
      */
     suspend fun sendFirmwareUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): String? {
         if (!isConnected) return "not connected"
+        val windowMs = if (_status.value.deviceInfo?.firmware == WatchFirmware.STOCK) {
+            STOCK_UPDATE_WINDOW_MS
+        } else {
+            OUR_UPDATE_WINDOW_MS
+        }
         _status.update { it.copy(updating = true) }
         try {
             waitForSettledLink()?.let { return it }
             // The vendor app's closing 02 FF follows the end packet, which has already restarted
             // the watch; it's sent like the vendor app sends it, and its fate doesn't matter.
             val finish = packets.lastOrNull()?.takeIf { it.contentEquals(TelinkOta.FINISH) }
-            val stopped = connection.writeUpdate(if (finish != null) packets.dropLast(1) else packets, onProgress)
-            if (stopped != null) return stopped
+            val body = if (finish != null) packets.dropLast(1) else packets
+            val startedAt = SystemClock.elapsedRealtime()
+            var confirmed = 0
+            var from = 0
+            var resumes = 0
+            while (true) {
+                val stopped = connection.writeUpdate(body, from) { sent ->
+                    confirmed = sent
+                    onProgress(sent)
+                }
+                if (stopped == null) break
+                if (confirmed == 0 || resumes == MAX_RESUMES) return stopped
+                val timeLeftMs = windowMs - (SystemClock.elapsedRealtime() - startedAt)
+                if (timeLeftMs < MIN_TIME_TO_RESUME_MS) return "$stopped, too late in the watch's time limit to carry on"
+                resumes++
+                connection.log.add("Update: $stopped; reconnecting to carry on (try $resumes of $MAX_RESUMES)")
+                reconnectForResume(timeLeftMs)?.let { return "$stopped; $it" }
+                from = TelinkOta.resumeIndex(confirmed)
+            }
             connection.refreshServicesOnNextConnection()
             if (finish == null) return null
             connection.writeUpdate(listOf(finish)) {}
@@ -193,6 +220,20 @@ class WatchManager(
         } finally {
             _status.update { it.copy(updating = false) }
         }
+    }
+
+    /**
+     * Gets a fresh link to a watch in the middle of an update, and waits until it runs at a
+     * setting the watch asked for. Returns null when ready, or why not.
+     */
+    private suspend fun reconnectForResume(timeLeftMs: Long): String? {
+        connection.restartLink()
+        val waitMs = minOf(RECONNECT_TIMEOUT_MS, timeLeftMs - MIN_TIME_TO_RESUME_MS / 2)
+        val ready = withTimeoutOrNull(waitMs) {
+            connection.state.first { it == ConnectionState.READY }
+        }
+        if (ready == null) return "the watch didn't come back in time"
+        return waitForSettledLink(quietMs = STUCK_QUIET_PAUSE_MS, accept = ::isWatchSetting)
     }
 
     /**
@@ -252,6 +293,12 @@ class WatchManager(
     /** The watch's own request in normal use: 62.5 ms, latency 20. */
     private fun isSlowSetting(settings: LinkSettings) = settings.intervalMs >= SETTLED_INTERVAL_MS
 
+    /**
+     * Any setting the watch asked for, not one Android picked: Android's own (7.5 ms while it
+     * reads the services, then 30 ms) come with a 5 s timeout, the watch's with 1, 2 or 6 s.
+     */
+    private fun isWatchSetting(settings: LinkSettings) = settings.timeoutMs != ANDROID_TIMEOUT_MS
+
     /** The watch's request while it shows its update screen: 15 ms, latency 0, 1 s timeout. */
     private fun isUpdateSetting(settings: LinkSettings) =
         settings.latency == 0 && settings.timeoutMs == UPDATE_SETTING_TIMEOUT_MS
@@ -270,8 +317,12 @@ class WatchManager(
     /** For long reads from the dumper. */
     fun requestFastConnection() = connection.requestFastConnection()
 
-    /** Runs after every (re)connection: set the clock, then read what the watch reports. */
+    /**
+     * Runs after every (re)connection: set the clock, then read what the watch reports. Not
+     * while an update carries on after a lost link: nothing else goes to the watch then.
+     */
     private suspend fun onWatchReady() {
+        if (_status.value.updating) return
         connection.write(listOf(WatchCommands.timeSync()))
         // The watch sometimes drops a reply when commands arrive back to back.
         delay(COMMAND_SPACING_MS)
@@ -303,5 +354,13 @@ class WatchManager(
         const val QUIET_PAUSE_MS = 3_000L
         const val STUCK_QUIET_PAUSE_MS = 1_000L
         const val UPDATE_SETTING_TIMEOUT_MS = 1_000
+        const val ANDROID_TIMEOUT_MS = 5_000
+        const val MAX_RESUMES = 5
+        const val RECONNECT_TIMEOUT_MS = 45_000L
+        // The watch's time limit for a whole update, from its start packet (see TelinkOta).
+        const val STOCK_UPDATE_WINDOW_MS = 100_000L
+        const val OUR_UPDATE_WINDOW_MS = 200_000L
+        // Carrying on is only worth it with this much of the limit left.
+        const val MIN_TIME_TO_RESUME_MS = 15_000L
     }
 }

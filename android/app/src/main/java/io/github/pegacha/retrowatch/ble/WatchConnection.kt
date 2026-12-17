@@ -212,13 +212,19 @@ class WatchConnection(
      * vendor app gives up and leaves the watch waiting on its update screen; this tries the same
      * packet again. A "congested" confirmation means the packet was taken, so it counts as sent.
      *
-     * [onProgress] gets the number written. Returns null when every packet is written, or why it
-     * stopped, as when the watch restarts.
+     * Starts at packet [from]; anything but 0 carries on an update after a lost link (see
+     * [TelinkOta.resumeIndex]). [onProgress] gets the number written so far. Returns null when
+     * every packet is written, or why it stopped, as when the watch restarts.
      */
-    suspend fun writeUpdate(packets: List<ByteArray>, onProgress: (Int) -> Unit): String? {
+    suspend fun writeUpdate(packets: List<ByteArray>, from: Int = 0, onProgress: (Int) -> Unit): String? {
         val startedAt = System.currentTimeMillis()
-        logEvent("Update: sending ${packets.size} packet(s)")
-        packets.forEachIndexed { index, packet ->
+        if (from == 0) {
+            logEvent("Update: sending ${packets.size} packet(s)")
+        } else {
+            logEvent("Update: carrying on from packet ${from + 1} of ${packets.size}")
+        }
+        for (index in from until packets.size) {
+            val packet = packets[index]
             var attempt = 0
             while (true) {
                 val written = runOperation(gatt) { gatt ->
@@ -248,6 +254,17 @@ class WatchConnection(
             delay(if (index == 0 && packets.size > 1) START_PAUSE_MS else PACKET_PAUSE_MS)
         }
         return null
+    }
+
+    /**
+     * Drops the link and connects again straight away: for a link that stopped confirming writes
+     * while Android still counts it as up. If the attempt fails, autoConnect takes over.
+     */
+    fun restartLink() {
+        val target = address ?: return
+        closeLink(ConnectionState.CONNECTING)
+        failedAttempts = 0
+        openConnection(target, autoConnect = false)
     }
 
     /** Asks for the shortest connection interval, for transfers. Android relaxes it again on its own. */

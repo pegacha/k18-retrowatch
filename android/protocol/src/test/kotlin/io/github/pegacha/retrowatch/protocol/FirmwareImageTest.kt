@@ -168,6 +168,8 @@ class FirmwareImageTest {
 /**
  * The watch's update code, modelled on otaWrite() in the 8232 SDK as disassembled. It computes the
  * CRC-32 nibble by nibble with the library's own table, so it shares no code with [FirmwareImage].
+ * As in the SDK, the start packet starts the count afresh, and a data packet at or below the last
+ * index written is ignored before anything else is checked.
  */
 class ModelWatch {
     class Result(val accepted: Boolean, val flash: ByteArray)
@@ -191,6 +193,7 @@ class ModelWatch {
             val command = u8(packet, 0) or (u8(packet, 1) shl 8)
             if (command == 0xFF01) {
                 started = true
+                lastIndex = -1
                 continue
             }
             if (!started) return Result(false, flash.toByteArray())
@@ -205,6 +208,7 @@ class ModelWatch {
             }
 
             val index = command
+            if (index <= lastIndex) continue
             val data = packet.copyOfRange(2, 18)
             val sent = u8(packet, 18) or (u8(packet, 19) shl 8)
             if (TelinkOta.crc16(packet, 18) != sent || index != lastIndex + 1) return Result(false, flash.toByteArray())
