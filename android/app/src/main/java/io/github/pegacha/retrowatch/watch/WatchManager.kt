@@ -196,6 +196,7 @@ class WatchManager(
         _status.update { it.copy(updating = true) }
         try {
             waitForSettledLink()?.let { return it }
+            if (!toStock) speedUpLink()
             // The vendor app's closing 02 FF follows the end packet, which has already restarted
             // the watch; it's sent like the vendor app sends it, and its fate doesn't matter.
             val finish = packets.lastOrNull()?.takeIf { it.contentEquals(TelinkOta.FINISH) }
@@ -254,8 +255,27 @@ class WatchManager(
         } else {
             waitForSettledLink(quietMs = STUCK_QUIET_PAUSE_MS, accept = ::isWatchSetting)?.let { return it }
             if (!updateGateStillOpen()) return RESTARTED
+            speedUpLink()
         }
         return null
+    }
+
+    /**
+     * Our firmware only: asks Android for its fastest link before sending an update. On its own
+     * 60 ms link RetroWatch stopped taking update packets about 40 in, every try (2026-12-17),
+     * while the stock firmware, at 15-22.5 ms, never did. The stock firmware keeps the vendor
+     * app's way: no request.
+     */
+    private suspend fun speedUpLink() {
+        connection.requestFastConnection()
+        val fast = withTimeoutOrNull(FAST_LINK_WAIT_MS) {
+            connection.linkSettings.first { it != null && it.intervalMs < SETTLED_INTERVAL_MS }
+        }
+        if (fast != null) {
+            connection.log.add("Update: link at %.2f ms for the transfer".format(fast.intervalMs))
+        } else {
+            connection.log.add("Update: the link stayed at its slow setting")
+        }
     }
 
     /**
@@ -404,6 +424,7 @@ class WatchManager(
         const val MIN_TIME_TO_RESUME_MS = 15_000L
         const val STATUS_TIMEOUT_MS = 3_000L
         const val OUR_PACKET_PAUSE_MS = 15L
+        const val FAST_LINK_WAIT_MS = 3_000L
         const val RESTARTED = "the watch restarted, so the update has to start again"
     }
 }
