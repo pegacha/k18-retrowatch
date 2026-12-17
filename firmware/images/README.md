@@ -6,7 +6,7 @@ the user picks from `raw.githubusercontent.com`, from this branch (`main`).
 
 | Image | What |
 |---|---|
-| `kw18-retrowatch-10.bin` | RetroWatch, our own firmware: `firmware/retrowatch` |
+| `kw18-retrowatch-11.bin` | RetroWatch, our own firmware: `firmware/retrowatch` |
 | `../stock/kw18-stock-2806-update.bin` | the stock firmware 2806, packed for the update path: `firmware/stock` |
 | `kw18-dumper-1.bin` | the dumper, which backs up and probes the watch: `firmware/dumper` |
 

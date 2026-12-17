@@ -1,0 +1,14 @@
+colour=40FF60
+hour=0
+minute=0
+second=0
+month=1
+day=1
+steps=99999
+battery=3
+connected=1
+charging=0
+weather=0
+celsius=0
+fahrenheit=0
+has_weather=0

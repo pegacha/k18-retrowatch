@@ -53,6 +53,7 @@ class WatchSettingsStore(context: Context) {
             put("limitBpm", settings.heartRateAlarm.limitBpm)
         })
         put("autoMeasure", settings.autoMeasure)
+        put("faceColour", settings.faceColour)
         put("alarms", JSONArray(settings.alarms.map { alarm ->
             JSONObject().apply {
                 put("enabled", alarm.enabled)
@@ -88,6 +89,7 @@ class WatchSettingsStore(context: Context) {
                 ?.let { HeartRateAlarm(it.getBoolean("enabled"), it.getInt("limitBpm")) }
                 ?: defaults.heartRateAlarm,
             autoMeasure = json.optBoolean("autoMeasure", defaults.autoMeasure),
+            faceColour = json.optInt("faceColour", defaults.faceColour),
             profile = UserProfile(
                 age = profile.getInt("age"),
                 isMale = profile.getBoolean("isMale"),

@@ -1,0 +1,14 @@
+colour=FF8000
+hour=23
+minute=5
+second=9
+month=3
+day=2
+steps=7
+battery=100
+connected=0
+charging=1
+weather=1
+celsius=-30
+fahrenheit=1
+has_weather=1

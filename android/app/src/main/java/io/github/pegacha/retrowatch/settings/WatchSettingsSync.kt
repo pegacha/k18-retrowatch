@@ -49,7 +49,8 @@ class WatchSettingsSync(
 
     private suspend fun sendToWatch(settings: WatchSettings) {
         // One at a time with a pause: the watch drops commands that arrive back to back.
-        for (packet in settings.toPackets()) {
+        val retroWatch = watchManager.status.value.runningRetroWatch
+        for (packet in settings.toPackets(retroWatch)) {
             if (!watchManager.sendAndWait(listOf(packet))) return
             delay(COMMAND_SPACING_MS)
         }

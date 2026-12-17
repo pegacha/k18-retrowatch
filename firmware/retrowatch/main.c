@@ -2,16 +2,20 @@
 // firmware it replaced bootable again (common/restore.c), so it runs on
 // trial: any restart goes back. Once the app has it kept, it boots for good
 // and takes its own updates into the other bank (common/update_gate.c).
-// Then it runs the watch: the display, the clock, the button and touch key,
-// and the stock command channel the app talks to. README.md has the details.
+// Then it runs the watch: the display and its face, the clock, the button
+// and touch key, the motor, the battery, the step counter, and the stock command channel
+// the app talks to. README.md has the details.
 
 #include "tl_common.h"
 
+#include "activity.h"
+#include "battery.h"
 #include "bluetooth.h"
 #include "commands.h"
 #include "drivers.h"
 #include "factory_data.h"
 #include "inputs.h"
+#include "motor.h"
 #include "restore.h"
 #include "screens.h"
 #include "stack/ble/ble.h"
@@ -55,17 +59,24 @@ int main(void)
 	update_gate_init(&restore_report);
 	wall_clock_init();
 	inputs_init();
+	motor_init();
 	screens_init(&restore_report);
 	watchdog_feed();
 
 	commands_init(&restore_report, device_info);
 	bluetooth_init(mac, commands_handle, commands_link_changed);
+	battery_init();
+	activity_init();
+	watchdog_feed();
 	irq_enable();
 
 	while (1) {
 		watchdog_feed();
 		blt_sdk_main_loop();
 		wall_clock_poll();
+		battery_poll();
+		activity_poll();
+		motor_poll();
 		commands_poll();
 		update_gate_poll();
 		screens_poll();

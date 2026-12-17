@@ -207,6 +207,11 @@ static void send_table(const u8 *table, int length)
 
 void lcd_init(enum lcd_panel panel)
 {
+	// Out of reset first, as the stock firmware does it.
+	gpio_set_func(PIN_LCD_RESET, AS_GPIO);
+	gpio_set_input_en(PIN_LCD_RESET, 0);
+	gpio_write(PIN_LCD_RESET, 1);
+	gpio_set_output_en(PIN_LCD_RESET, 1);
 	gpio_set_func(PIN_LCD_CS, AS_GPIO);
 	gpio_set_output_en(PIN_LCD_CS, 1);
 	gpio_write(PIN_LCD_CS, 1);
@@ -269,6 +274,37 @@ void lcd_fill_rect(int x, int y, int width, int height, u16 colour)
 	for (int i = 0; i < width * height; ++i) {
 		spi_send(colour >> 8);
 		spi_send(colour);
+	}
+	end();
+}
+
+static void send_pixel(u16 pixel)
+{
+	spi_send(pixel >> 8);
+	spi_send(pixel);
+}
+
+void lcd_draw_mask(int x, int y, int width, int height, const u8 *bits, u16 colour, u16 background)
+{
+	begin();
+	set_window(x, y, width, height);
+	for (int row = 0; row < height; ++row) {
+		const u8 *band = bits + (row >> 3) * width;
+		int bit = row & 7;
+		for (int col = 0; col < width; ++col) {
+			send_pixel((band[col] >> bit) & 1 ? colour : background);
+		}
+	}
+	end();
+}
+
+void lcd_draw_rgb332(int x, int y, int width, int height, const u8 *pixels)
+{
+	begin();
+	set_window(x, y, width, height);
+	for (int i = 0; i < width * height; ++i) {
+		u8 p = pixels[i];
+		send_pixel(p ? (p & 0xE0) << 8 | (p & 0x1C) << 6 | (p & 0x03) << 3 | 0x18E7 : 0);
 	}
 	end();
 }

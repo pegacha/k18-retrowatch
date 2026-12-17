@@ -2,15 +2,21 @@
 
 #include "screens.h"
 
+#include "activity.h"
+#include "battery.h"
 #include "bluetooth.h"
 #include "drivers.h"
+#include "face.h"
+#include "face_builtin.h"
 #include "inputs.h"
 #include "lcd.h"
 #include "messages.h"
+#include "motor.h"
 #include "stack/ble/ble.h"
 #include "update_gate.h"
 #include "version.h"
 #include "wall_clock.h"
+#include "weather.h"
 
 #define LIT_MS          10000
 #define DRAW_EVERY_US   100000
@@ -20,11 +26,21 @@
 #define ACCENT          LCD_YELLOW
 #define DIM             LCD_GREY
 
-// Message text: 13 characters a line at scale 2, 6 lines a page.
+// Message text: 13 characters a line at scale 2, 3 lines a page.
 #define MESSAGE_COLUMNS 13
-#define MESSAGE_ROWS    6
+#define MESSAGE_ROWS    3
+#define MESSAGE_TOP     26
+#define MESSAGE_LINE    17
+
+// The info screen: 8 lines in the small font.
+#define INFO_LINES      8
+#define INFO_TOP        3
+#define INFO_LINE       9
 
 // Each text on screen is a field: it's only redrawn when its text changes.
+// The app's notification type for a phone call (NotificationType.CALL).
+#define MESSAGE_TYPE_CALL 1
+
 #define MAX_FIELDS      12
 #define MAX_FIELD_TEXT  27
 
@@ -33,11 +49,6 @@ enum screen {
 	SCREEN_MESSAGE,
 	SCREEN_INFO,
 	SCREEN_COUNT,
-};
-
-static const char *const kWeekdays[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-static const char *const kMonths[12] = {
-	"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
 };
 
 static restore_report_t *restore_report;
@@ -51,6 +62,7 @@ static int find_wanted;
 static int find_changed;
 static int twelve_hour;
 static int message_page;
+static int background_changed;
 static char shown[MAX_FIELDS][MAX_FIELD_TEXT + 1];
 
 static void update_find(void);
@@ -120,7 +132,7 @@ static void draw_field(int slot, int x, int y, const char *text, u16 colour, int
 
 static void clear_screen(void)
 {
-	lcd_clear(BACKGROUND);
+	lcd_clear(current == SCREEN_CLOCK ? face_background() : BACKGROUND);
 	memset(shown, 0, sizeof shown);
 }
 
@@ -129,47 +141,35 @@ static int centred(int characters, int scale)
 	return (LCD_WIDTH - characters * LCD_CHAR_WIDTH * scale) / 2;
 }
 
-static void draw_clock(void)
+// The clock screen is the face: everything on it comes from here.
+static void face_values(face_values_t *values)
 {
-	char date[MAX_FIELD_TEXT + 1];
-	char time[MAX_FIELD_TEXT + 1];
-	char seconds[MAX_FIELD_TEXT + 1];
-	char status[MAX_FIELD_TEXT + 1];
-
-	if (wall_clock_is_set()) {
-		wall_time_t now;
-		wall_clock_split(wall_clock_seconds(), &now);
-		int hour = now.hour;
-		if (twelve_hour) {
-			hour = hour % 12 == 0 ? 12 : hour % 12;
-		}
-		char *end = add_text(date, kWeekdays[now.weekday]);
-		end = add_text(end, " ");
-		end = add_two_digits(end, now.day);
-		end = add_text(end, " ");
-		add_text(end, kMonths[now.month - 1]);
-
-		end = add_two_digits(time, hour);
-		end = add_text(end, ":");
-		add_two_digits(end, now.minute);
-
-		end = add_two_digits(seconds, now.second);
-		add_text(end, twelve_hour ? (now.hour < 12 ? " AM" : " PM") : "   ");
-	} else {
-		add_text(date, "SET BY APP");
-		add_text(time, "--:--");
-		add_text(seconds, "--   ");
+	wall_time_t now;
+	wall_clock_split(wall_clock_seconds(), &now);
+	int hour = now.hour;
+	if (twelve_hour) {
+		hour = hour % 12 == 0 ? 12 : hour % 12;
 	}
+	values->hour = hour;
+	values->minute = now.minute;
+	values->second = now.second;
+	values->month = now.month;
+	values->day = now.day;
+	values->steps = activity_steps_today();
+	values->battery = battery_percent();
+	values->bluetooth = bluetooth_connected();
+	values->charging = inputs_charging();
+	values->has_weather = weather_known();
+	values->weather = weather_code();
+	values->celsius = weather_celsius();
+	values->fahrenheit = weather_fahrenheit();
+}
 
-	char *end = add_text(status, bluetooth_connected() ? "LINK " : "     ");
-	end = add_text(end, restore_report->state == RESTORE_DONE ? "TRIAL "
-		: restore_report->state == RESTORE_KEPT ? "KEPT  " : "STUCK ");
-	add_text(end, inputs_charging() ? "CHARGING" : "        ");
-
-	draw_field(0, centred(10, 2), 10, date, ACCENT, 2);
-	draw_field(1, centred(5, 4), 40, time, TEXT, 4);
-	draw_field(2, centred(5, 2), 80, seconds, TEXT, 2);
-	draw_field(3, centred(19, 1), 112, status, DIM, 1);
+static void draw_clock(int everything)
+{
+	face_values_t values;
+	face_values(&values);
+	face_draw(&values, everything);
 }
 
 // Copies the next line of `text` from `start` into `line` (up to `columns`
@@ -218,7 +218,7 @@ static void draw_message(void)
 	const message_t *message = messages_latest();
 	if (!message) {
 		draw_field(0, 4, 4, "MESSAGES", ACCENT, 2);
-		draw_field(2, 4, 26, "NONE YET", TEXT, 2);
+		draw_field(2, 4, MESSAGE_TOP, "NONE YET", TEXT, 2);
 		return;
 	}
 
@@ -241,13 +241,13 @@ static void draw_message(void)
 	}
 	for (int row = 0; row < MESSAGE_ROWS; ++row) {
 		start = next_line(message->text, start, line, MESSAGE_COLUMNS);
-		draw_field(2 + row, 4, 26 + row * 17, line, TEXT, 2);
+		draw_field(2 + row, 4, MESSAGE_TOP + row * MESSAGE_LINE, line, TEXT, 2);
 	}
 }
 
 static void draw_info(void)
 {
-	char lines[8][MAX_FIELD_TEXT + 1];
+	char lines[INFO_LINES][MAX_FIELD_TEXT + 1];
 	char *end;
 
 	end = add_text(lines[0], "RETROWATCH VERSION ");
@@ -273,40 +273,49 @@ static void draw_info(void)
 		add_text(end, update_gate_allowed() ? "  UPDATES ON" : "");
 	}
 
-	add_text(lines[3], bluetooth_connected() ? "LINK: CONNECTED" : "LINK: WAITING");
+	end = add_text(lines[3], bluetooth_connected() ? "LINK ON" : "LINK OFF");
+	add_text(end, inputs_charging() ? "  CHARGER ON" : "  CHARGER OFF");
 
 	end = add_text(lines[4], inputs_button_down() ? "BUTTON DOWN" : "BUTTON UP");
 	add_text(end, inputs_touched() ? "  TOUCH YES" : "  TOUCH NO");
 
-	add_text(lines[5], inputs_charging() ? "CHARGER: ON" : "CHARGER: OFF");
+	end = add_text(lines[5], "BATTERY ");
+	end = add_number(end, battery_percent());
+	end = add_text(end, "% ");
+	end = add_number(end, battery_millivolts());
+	add_text(end, " MV");
+
+	end = add_text(lines[6], "STEPS ");
+	end = add_number(end, activity_steps_today());
+	add_text(end, activity_sensor_working() ? "  SENSOR OK" : "  NO SENSOR");
 
 	u32 up = wall_clock_uptime();
-	end = add_text(lines[6], "UP ");
+	end = add_text(lines[7], "UP ");
 	end = add_number(end, up / 3600);
 	end = add_text(end, ":");
 	end = add_two_digits(end, up / 60 % 60);
 	end = add_text(end, ":");
-	add_two_digits(end, up % 60);
+	end = add_two_digits(end, up % 60);
+	add_text(end, restore_can_go_back(restore_report) ? "  HOLD: GO BACK" : "  HOLD: RESTART");
 
-	add_text(lines[7], restore_can_go_back(restore_report) ? "HOLD 10 S: GO BACK" : "HOLD 10 S: RESTART");
-
-	for (int i = 0; i < 8; ++i) {
-		draw_field(i, 4, 4 + i * 15, lines[i], i == 0 ? ACCENT : TEXT, 1);
+	for (int i = 0; i < INFO_LINES; ++i) {
+		draw_field(i, 4, INFO_TOP + i * INFO_LINE, lines[i], i == 0 ? ACCENT : TEXT, 1);
 	}
 }
 
 static void draw_find(void)
 {
 	lcd_fill_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, LCD_RED);
-	lcd_draw_text(centred(4, 4), 48, "HERE", LCD_WHITE, LCD_RED, 4);
+	lcd_draw_text(centred(4, 4), (LCD_HEIGHT - 4 * LCD_CHAR_HEIGHT) / 2, "HERE", LCD_WHITE, LCD_RED, 4);
 }
 
-static void draw_current(void)
+// Draws what changed on the current screen; everything after a clear.
+static void draw_current(int everything)
 {
 	switch (current) {
 	case SCREEN_MESSAGE: draw_message(); break;
 	case SCREEN_INFO:    draw_info(); break;
-	default:             draw_clock(); break;
+	default:             draw_clock(everything); break;
 	}
 }
 
@@ -316,7 +325,7 @@ static void draw_current(void)
 static void light_up(void)
 {
 	if (!lit) {
-		draw_current();  // catch up before it shows
+		draw_current(0);  // catch up before it shows
 	}
 	lit = 1;
 	lit_since = clock_time();
@@ -327,7 +336,7 @@ static void show(enum screen screen)
 {
 	current = screen;
 	clear_screen();
-	draw_current();
+	draw_current(1);
 	light_up();
 }
 
@@ -338,7 +347,7 @@ static __attribute__((noinline)) void go_back_or_restart(void)
 {
 	int going_back = restore_can_go_back(restore_report);
 	clear_screen();
-	lcd_draw_text(centred(10, 2), 56, going_back ? "GOING BACK" : "RESTARTING",
+	lcd_draw_text(centred(10, 2), (LCD_HEIGHT - 2 * LCD_CHAR_HEIGHT) / 2, going_back ? "GOING BACK" : "RESTARTING",
 	              ACCENT, BACKGROUND, 2);
 	lcd_backlight(1);
 	if (going_back) {
@@ -363,6 +372,7 @@ static void handle_input(enum input_event event)
 	}
 	if (finding) {
 		finding = 0;
+		motor_stop();
 		show(current);
 		return;
 	}
@@ -386,6 +396,7 @@ static void handle_input(enum input_event event)
 void screens_init(restore_report_t *report)
 {
 	restore_report = report;
+	face_load(face_builtin, face_builtin_size);
 	lcd_init(panel);
 	show(SCREEN_CLOCK);
 }
@@ -400,9 +411,22 @@ void screens_poll(void)
 	if (find_changed) {
 		update_find();
 	}
+	if (background_changed) {
+		background_changed = 0;
+		if (current == SCREEN_CLOCK && !finding) {
+			clear_screen();
+			draw_current(1);
+		}
+	}
 	if (messages_take_new()) {
 		finding = 0;
 		message_page = 0;
+		const message_t *message = messages_latest();
+		if (message && message->type == MESSAGE_TYPE_CALL) {
+			motor_pattern(MOTOR_CALL);
+		} else {
+			motor_pattern(MOTOR_TAP);
+		}
 		show(SCREEN_MESSAGE);
 	}
 
@@ -412,7 +436,7 @@ void screens_poll(void)
 	}
 	if (lit && !finding && clock_time_exceed(last_draw, DRAW_EVERY_US)) {
 		last_draw = clock_time();
-		draw_current();
+		draw_current(0);
 	}
 }
 
@@ -428,6 +452,7 @@ static void update_find(void)
 	find_changed = 0;
 	if (find_wanted) {
 		finding = 1;
+		motor_pattern(MOTOR_FIND);
 		clear_screen();
 		draw_find();
 		lit = 1;
@@ -435,6 +460,7 @@ static void update_find(void)
 		lcd_backlight(1);
 	} else if (finding) {
 		finding = 0;
+		motor_stop();
 		show(current);
 	}
 }
@@ -442,4 +468,19 @@ static void update_find(void)
 void screens_set_twelve_hour(int on)
 {
 	twelve_hour = on;
+}
+
+int screens_face_has_colour(int index)
+{
+	return index >= 0 && index < face_colour_count();
+}
+
+// Called from the command handler: the face redraws on the main loop's
+// next pass, all of it if the background changed.
+void screens_set_face_colour(int index, u32 rgb)
+{
+	face_set_colour(index, rgb);
+	if (index == 0) {
+		background_changed = 1;
+	}
 }

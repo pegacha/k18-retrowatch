@@ -2,30 +2,44 @@
 
 #include "commands.h"
 
+#include "activity.h"
+#include "battery.h"
 #include "bluetooth.h"
 #include "drivers.h"
+#include "inputs.h"
 #include "maintenance.h"
 #include "messages.h"
 #include "screens.h"
 #include "wall_clock.h"
+#include "weather.h"
 
 #define PACKET_SIZE BLUETOOTH_PACKET_SIZE
 
-// The stock opcodes this firmware acts on. Every other stock command is
-// accepted and ignored, as the dumper does.
+// The stock opcodes this firmware acts on, and our own. Every other stock
+// command is accepted and ignored, as the dumper does.
 enum opcode {
 	OP_TIME_SYNC        = 0x01,
+	OP_USER_INFO        = 0x02,
 	OP_CURRENT_ACTIVITY = 0x03,
 	OP_FIND_WATCH       = 0x04,
+	OP_BATTERY          = 0x0B,
 	OP_DEVICE_INFO      = 0x0C,
 	OP_DATA_DAYS        = 0x0F,
 	OP_NOTIFICATION     = 0x12,
 	OP_HOUR_FORMAT      = 0x15,
+	OP_WEATHER          = 0x1D,
 	OP_DAY_HISTORY      = 0x24,
+	OP_FACE_COLOURS     = 0x70,  // ours: the face's colours
 };
+
+// OP_FACE_COLOURS: up to this many (index, r, g, b) after the count.
+#define MAX_COLOURS_PER_PACKET 4
+#define COLOUR_ERROR_BAD_PACKET 1
+#define COLOUR_ERROR_NO_SUCH_COLOUR 2
 
 static u8 device_info[PACKET_SIZE];
 static int connected;
+static int battery_sent = -1;  // the battery packet last sent: percent, plus 0x100 while charging
 
 static int send_packet(const u8 *packet)
 {
@@ -59,13 +73,54 @@ static void set_time(const u8 *data, int length)
 	send_packet(echo);
 }
 
-// Today's totals: the time, then steps, distance, calories and sleep, all
-// zero until there's a step counter.
+// Today's totals: the time, then steps (3 bytes); distance, calories and
+// sleep stay zero, as this firmware doesn't work them out.
 static void reply_current_activity(void)
 {
 	u8 packet[PACKET_SIZE] = {OP_CURRENT_ACTIVITY};
 	put32(packet + 1, wall_clock_seconds());
+	u32 steps = activity_steps_today();
+	packet[5] = steps;
+	packet[6] = steps >> 8;
+	packet[7] = steps >> 16;
 	send_packet(packet);
+}
+
+// `70 n (index r g b) × n`: sets the face's palette colours (0 = background,
+// 1 = the main colour). Replies `70 n`, or `F0 error` without changing any.
+static void set_face_colours(const u8 *data, int length)
+{
+	int count = length > 1 ? data[1] : 0;
+	if (count < 1 || count > MAX_COLOURS_PER_PACKET || length < 2 + 4 * count) {
+		maintenance_send_failure(OP_FACE_COLOURS, COLOUR_ERROR_BAD_PACKET);
+		return;
+	}
+	for (int i = 0; i < count; ++i) {
+		if (!screens_face_has_colour(data[2 + 4 * i])) {
+			maintenance_send_failure(OP_FACE_COLOURS, COLOUR_ERROR_NO_SUCH_COLOUR);
+			return;
+		}
+	}
+	for (int i = 0; i < count; ++i) {
+		const u8 *entry = data + 2 + 4 * i;
+		screens_set_face_colour(entry[0], (u32)entry[1] << 16 | entry[2] << 8 | entry[3]);
+	}
+	u8 packet[PACKET_SIZE] = {OP_FACE_COLOURS, count};
+	send_packet(packet);
+}
+
+// `0B percent charging`, sent on its own as the stock firmware does: on
+// connecting and whenever either changes.
+static void send_battery_if_changed(void)
+{
+	int now = battery_percent() | (inputs_charging() ? 0x100 : 0);
+	if (now == battery_sent) {
+		return;
+	}
+	u8 packet[PACKET_SIZE] = {OP_BATTERY, now & 0xFF, now >> 8};
+	if (send_packet(packet)) {
+		battery_sent = now;
+	}
 }
 
 // A mask of the days that hold history: none yet.
@@ -92,13 +147,16 @@ void commands_handle(const u8 *data, int length)
 {
 	switch (data[0]) {
 	case OP_TIME_SYNC:        set_time(data, length); break;
+	case OP_USER_INFO:        weather_receive_user_info(data, length); break;
 	case OP_CURRENT_ACTIVITY: reply_current_activity(); break;
 	case OP_FIND_WATCH:       screens_find_watch(length > 1 && data[1] == 1); break;
 	case OP_DEVICE_INFO:      send_packet(device_info); break;
 	case OP_DATA_DAYS:        reply_data_days(); break;
 	case OP_NOTIFICATION:     messages_receive(data, length); break;
 	case OP_HOUR_FORMAT:      screens_set_twelve_hour(length > 1 && data[1] == 1); break;
+	case OP_WEATHER:          weather_receive(data, length); break;
 	case OP_DAY_HISTORY:      reply_day_history(); break;
+	case OP_FACE_COLOURS:     set_face_colours(data, length); break;
 	default:
 		if (maintenance_handle(data, length)) {
 			break;
@@ -113,6 +171,7 @@ void commands_handle(const u8 *data, int length)
 void commands_link_changed(int now_connected)
 {
 	connected = now_connected;
+	battery_sent = -1;
 	if (!connected) {
 		maintenance_stop();
 	}
@@ -122,6 +181,7 @@ void commands_poll(void)
 {
 	if (connected) {
 		maintenance_poll();
+		send_battery_if_changed();
 	}
 	maintenance_poll_reboot();
 }

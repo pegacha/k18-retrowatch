@@ -2,6 +2,7 @@ package io.github.pegacha.retrowatch.settings
 
 import io.github.pegacha.retrowatch.protocol.Alarm
 import io.github.pegacha.retrowatch.protocol.DailyReminders
+import io.github.pegacha.retrowatch.protocol.FaceCommands
 import io.github.pegacha.retrowatch.protocol.SedentaryReminder
 import io.github.pegacha.retrowatch.protocol.TimeWindow
 import io.github.pegacha.retrowatch.protocol.UserProfile
@@ -46,13 +47,18 @@ data class WatchSettings(
     val alarms: List<Alarm> = List(Alarm.SLOTS) { slot -> Alarm(slot, enabled = false, time = LocalTime.of(7, 0)) },
     /** Use the last alarm for Sleep as Android's next alarm (see SleepAsAndroidAlarm). */
     val followSleepAsAndroid: Boolean = true,
+    /** RetroWatch only: the face's main colour, RGB888. */
+    val faceColour: Int = FaceCommands.DEFAULT_MAIN_COLOUR,
 ) {
     /** The alarms the user sets here; the Sleep as Android slot is left out when it follows that app. */
     val ownAlarms: List<Alarm>
         get() = if (followSleepAsAndroid) alarms.filter { it.slot != SLEEP_AS_ANDROID_SLOT } else alarms
 
-    /** All the packets that put these settings on the watch. */
-    fun toPackets(): List<ByteArray> = buildList {
+    /**
+     * All the packets that put these settings on the watch. [retroWatch] adds the ones only
+     * RetroWatch knows; the stock firmware must not get them.
+     */
+    fun toPackets(retroWatch: Boolean): List<ByteArray> = buildList {
         add(WatchCommands.hourFormat(twelveHourClock))
         add(WatchCommands.language(language))
         add(WatchCommands.raiseToWake(raiseToWake.enabled, raiseToWake.window))
@@ -66,6 +72,7 @@ data class WatchSettings(
         add(WatchCommands.autoMeasure(autoMeasure, AUTO_MEASURE_INTERVAL_MINUTES))
         add(WatchCommands.userProfile(profile))
         ownAlarms.forEach { addAll(WatchCommands.alarm(it)) }
+        if (retroWatch) add(FaceCommands.setColours(mapOf(FaceCommands.MAIN_COLOUR to faceColour)))
     }
 
     companion object {

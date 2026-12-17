@@ -1,6 +1,7 @@
-// The KW18's colour screen: a 128 x 160 TFT on the chip's SPI master, used
-// in landscape as 160 x 128. Pins and init tables come from the stock
-// firmware 2806 (see the Hardware note, "Display").
+// The KW18's colour screen, a TFT on the chip's SPI master, used in
+// landscape. 160 x 80 pixels show: the stock firmware 2806 never draws
+// outside that. Pins and init tables come from the stock firmware (see the
+// Hardware note, "Display").
 
 #ifndef LCD_H
 #define LCD_H
@@ -8,7 +9,7 @@
 #include "tl_common.h"
 
 #define LCD_WIDTH  160
-#define LCD_HEIGHT 128
+#define LCD_HEIGHT 80
 
 // One character cell, in dots (scale 1 = pixels).
 #define LCD_CHAR_WIDTH  6
@@ -47,6 +48,15 @@ void lcd_backlight(int on);
 void lcd_clear(u16 colour);
 
 void lcd_fill_rect(int x, int y, int width, int height, u16 colour);
+
+// Draws a 1-bit picture: `colour` where a bit is set, `background` where
+// not. The bytes go column by column, each holding 8 rows with the top one
+// in bit 0, so a row of 8 takes `width` bytes (the stock firmware's fonts).
+void lcd_draw_mask(int x, int y, int width, int height, const u8 *bits, u16 colour, u16 background);
+
+// Draws a picture of RGB332 bytes, rows top to bottom. 0 is black; other
+// values get their low bits set, as the stock firmware sends them.
+void lcd_draw_rgb332(int x, int y, int width, int height, const u8 *pixels);
 
 // Draws ASCII text in the 5 x 7 font (font.h), each dot `scale` pixels wide,
 // in cells of 6 x 8 dots.

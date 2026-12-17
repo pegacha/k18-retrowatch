@@ -131,7 +131,11 @@ def battery_level(percent):
 
 
 def temperature_text(values):
-    """A minus sign if below zero, up to two digits, then C or F (the glyph adds the degree sign)."""
+    """A minus sign if below zero, up to two digits, then C or F (the glyph adds the degree sign).
+    Without weather data the firmware shows two dashes instead of the number."""
+    unit = "F" if values["fahrenheit"] else "C"
+    if values.get("no_weather"):
+        return "--" + unit
     celsius = values["celsius"]
     value = round(celsius * 9 / 5 + 32) if values["fahrenheit"] else celsius
     sign = "-" if value < 0 else ""
@@ -216,15 +220,26 @@ class FramedFace:
 
 
 class DigitalFace:
-    """Face 2: one-colour digits on black, with a boxed weather panel."""
+    """Face 2: one-colour digits on black, with a boxed weather panel.
 
-    def __init__(self, graphics):
+    `colour` replaces the cyan. With `box_in_colour` the box is drawn in that colour too, as
+    RetroWatch draws it (every lit pixel of the stock box in the one colour).
+    """
+
+    def __init__(self, graphics, colour=FACE_2_COLOUR, box_in_colour=False):
         self.graphics = graphics
+        self.colour = colour
+        self.box_in_colour = box_in_colour
 
     def draw(self, values):
         screen = Image.new("RGB", SCREEN_SIZE)
         for address, x, y, width, height in FACE_2_BOX:
-            screen.paste(self.graphics.colour(address, width, height), (x, y))
+            box = self.graphics.colour(address, width, height)
+            if self.box_in_colour:
+                lit = box.convert("L").point(lambda level: 255 if level else 0)
+                box = Image.new("RGB", (width, height))
+                box.paste(self.colour, (0, 0, width, height), lit)
+            screen.paste(box, (x, y))
 
         x = 94
         for char in temperature_text(values):
@@ -248,7 +263,8 @@ class DigitalFace:
         minute_tens, minute_ones = tens_and_ones(values["minute"])
         for digit, x in ((hour_tens, 14), (hour_ones, 34), (minute_tens, 65), (minute_ones, 86)):
             self.glyph(screen, FONT_BIG_DIGITS + digit * 80, x, 42, 20, 30)
-        self.glyph(screen, FONT_COLON, 54, 42, 11, 30)
+        if values.get("colon", True):
+            self.glyph(screen, FONT_COLON, 54, 42, 11, 30)
 
         month_tens, month_ones = tens_and_ones(values["month"])
         day_tens, day_ones = tens_and_ones(values["day"])
@@ -267,7 +283,7 @@ class DigitalFace:
         return screen
 
     def glyph(self, screen, address, x, y, width, height):
-        screen.paste(FACE_2_COLOUR, (x, y, x + width, y + height), self.graphics.mask(address, width, height))
+        screen.paste(self.colour, (x, y, x + width, y + height), self.graphics.mask(address, width, height))
 
 
 def describe(values, with_steps_and_seconds):

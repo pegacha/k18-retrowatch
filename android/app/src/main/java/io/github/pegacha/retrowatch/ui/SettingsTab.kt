@@ -77,6 +77,9 @@ fun SettingsTab(viewModel: MainViewModel, modifier: Modifier, onOpenAppearance: 
         }
         TabContent(Modifier.weight(1f)) {
             DisplaySection(draft) { draft = it }
+            if (status.runningRetroWatch) {
+                WatchFaceSection(draft, status.batteryPercent, status.activity?.steps) { draft = it }
+            }
             AlarmsSection(draft) { draft = it }
             RemindersSection(draft) { draft = it }
             HealthSection(draft) { draft = it }

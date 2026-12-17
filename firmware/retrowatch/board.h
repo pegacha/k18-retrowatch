@@ -5,6 +5,7 @@
 #include "drivers.h"
 
 // Display: a 128 x 160 TFT on the chip's SPI master.
+#define PIN_LCD_RESET      GPIO_PA0   // held high: the stock firmware's display set-up (2806, 0x5BE8) drives it high first; most likely the panel's reset, active low
 #define PIN_LCD_CS         GPIO_PA1   // low during a transfer
 #define PIN_LCD_DC         GPIO_PC6   // low = command, high = data
 #define PIN_LCD_BACKLIGHT  GPIO_PA2   // high = on
@@ -15,3 +16,10 @@
 #define PIN_BUTTON         GPIO_PC7   // low while pressed. Also the SWS debug pin, so it's only read, never set up
 #define PIN_TOUCH          GPIO_PC2   // high while touched
 #define PIN_CHARGER        GPIO_PB2   // low while on the charger
+
+// Sensors, as the stock firmware 2806 uses them (see the "Stock Watch Faces"
+// and Hardware notes).
+#define PIN_MOTOR          GPIO_PA5   // the vibration motor: high = on
+#define PIN_BATTERY        GPIO_PB1   // battery voltage, read by the ADC against ground
+#define PIN_ACCEL_SCL      GPIO_PB6   // the accelerometer's I2C bus (the SDK's pin group M_B6B7)
+#define PIN_ACCEL_SDA      GPIO_PB7

@@ -22,12 +22,14 @@ LD   = $(TC32_HOME)/bin/tc32-elf-ld
 CP   = $(TC32_HOME)/bin/tc32-elf-objcopy
 SIZE = $(TC32_HOME)/bin/tc32-elf-size
 
-SRC = main.c bluetooth.c commands.c font.c inputs.c lcd.c messages.c screens.c wall_clock.c
+SRC = main.c accel.c activity.c battery.c bluetooth.c commands.c face.c face_builtin.c font.c \
+	inputs.c lcd.c messages.c motor.c pedometer.c screens.c wall_clock.c weather.c
 COMMON_SRC = restore.c update_gate.c maintenance.c factory_data.c
 SDK_SRC = \
 	drivers/5316/gpio.c drivers/5316/analog.c drivers/5316/clock.c \
 	drivers/5316/bsp.c drivers/5316/adc.c drivers/5316/flash.c \
-	drivers/5316/timer.c drivers/5316/spi.c common/string.c common/utility.c
+	drivers/5316/timer.c drivers/5316/spi.c drivers/5316/i2c.c \
+	common/string.c common/utility.c
 SDK_ASM = boot/5316/cstartup_5316.S div_mod.S
 
 # The SDK's sample configuration (16 MHz clock, 512 KB flash layout), as the
@@ -55,9 +57,17 @@ check: $(BUILD_DIR)/$(TARGET).bin
 	$(TC32_HOME)/bin/tc32-elf-nm -S -n $(BUILD_DIR)/$(TARGET).elf > $(BUILD_DIR)/$(TARGET).sym
 	python3 $(COMMON)/check_image.py $(BUILD_DIR)/$(TARGET).dis $(BUILD_DIR)/$(TARGET).sym $<
 
-# Host test of restore.c with simulated flash and power cuts (plain gcc).
+# Host tests (plain gcc): restore.c with simulated flash and power cuts, the
+# face drawn against frames of the stock face, and the step counter.
+HOST_CC = gcc -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter -I test/shim -I .
+
 test:
 	$(MAKE) -C $(COMMON) test
+	@mkdir -p $(BUILD_DIR)
+	$(HOST_CC) -o $(BUILD_DIR)/test_face test/test_face.c face.c face_builtin.c
+	$(BUILD_DIR)/test_face
+	$(HOST_CC) -o $(BUILD_DIR)/test_pedometer test/test_pedometer.c pedometer.c -lm
+	$(BUILD_DIR)/test_pedometer
 
 $(BUILD_DIR)/$(TARGET).bin: $(BUILD_DIR)/$(TARGET).elf
 	$(CP) -O binary $< $@

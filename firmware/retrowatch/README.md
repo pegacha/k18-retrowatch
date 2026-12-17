@@ -7,25 +7,53 @@ device-info reply. The stock firmware reports 2806. Our images report
 something below 100: the dumper 1, RetroWatch `FIRMWARE_VERSION` from
 `version.h`. Features only RetroWatch has are offered only while it runs.
 
-What it does so far:
+What it does so far (version 11; it hasn't run on a watch yet):
 
-- the display (128×160 panel used as 160×128; pins in `board.h`, mapped from
-  the stock firmware);
+- the display: the 160 × 80 pixels the stock firmware uses, its reset line
+  held high and the init tables copied from the stock firmware (pins in
+  `board.h`);
+- the clock screen is a **watch face**: the stock face 2 rebuilt as a face
+  file (`face.c`, format in `firmware/faces/README.md`), with every element
+  live: time, seconds, date, today's steps, the weather icon and temperature
+  from the phone, Bluetooth and battery. Its colour is set from the app;
 - the clock, set by the app's time sync;
-- notifications from the app, shown as pages;
+- notifications from the app, shown as pages, with the stock firmware's
+  buzz (a longer pattern for calls);
+- the vibration motor (PA5), also for "find my watch";
+- the battery level, measured as the stock firmware measures it (`battery.c`);
+- steps, from the accelerometer (an SC7A20 on I2C, `accel.c`) through our
+  own step counter (`pedometer.c`), counted from midnight;
 - the button (PC7) and the touch key (PC2), and the charger input (PB2);
 - the stock command channel, and the maintenance commands our images share
   (`firmware/common/maintenance.h`);
 - its own update path (below).
 
+What it keeps in RAM only, so a restart loses it: today's steps, the
+weather, the face's colours, messages. The app sends the colours and the
+weather again when it connects.
+
+| File | What |
+|---|---|
+| `main.c` | start-up and the main loop |
+| `screens.c` | what's shown: the face, messages, the info screen; the inputs |
+| `face.c` | checks and draws a face file; `face_builtin.c` is the built-in one, generated |
+| `lcd.c` | the display: init tables, rectangles, 1-bit and RGB332 pictures, text |
+| `commands.c` | the phone's commands |
+| `accel.c`, `pedometer.c`, `activity.c` | the accelerometer, the step counter, today's steps |
+| `battery.c` | the battery level |
+| `motor.c` | the vibration motor and its patterns |
+| `weather.c` | the weather and temperature unit from the phone |
+| `messages.c`, `inputs.c`, `wall_clock.c`, `bluetooth.c`, `font.c` | notifications, button and touch, the clock, the Bluetooth side, the text font |
+
 ## Buttons
 
 | Input | What |
 |---|---|
-| Button press | next screen: clock, message, info |
+| Button press | next screen: face, message, info |
 | Button held 3 s | next display init table (if the panel stays dark) |
 | Button held 10 s | go back to the previous firmware, or restart if there's nothing to go back to |
 | Touch | next message page |
+| Any input during "find my watch" | stops it (screen and motor) |
 
 ## Installing, keeping, going back
 
@@ -136,6 +164,12 @@ write flash, each with the callers allowed to start it.
 
 ### Risks that remain
 
+- **RAM.** The SRAM is 16 KB; about 1.3 KB is left for the stack (the
+  `.bss` ends at `0x80BAA0`). Keep big buffers off the stack.
+- **The sensors.** The accelerometer and the battery reading follow the
+  stock firmware's set-up, but haven't run under this firmware. A missing or
+  silent accelerometer only stops the step count: every I2C wait gives up
+  after 2 ms.
 - **The update path hasn't run on a watch yet.** The first real update is
   the test. Do it on the charger, with the phone next to the watch.
 - **A half-finished erase.** As with the dumper, a cell caught halfway
@@ -149,10 +183,13 @@ write flash, each with the callers allowed to start it.
 
 ## Commands
 
-The stock opcodes RetroWatch answers: `01` time sync, `03` activity (zeros
-for now), `04` find the watch, `0C` device info, `0F` data days (none), `12`
-notification, `15` hour format, `24` day history (empty). Other stock
-commands are ignored.
+The stock opcodes RetroWatch answers: `01` time sync, `02` user info (only
+byte 16, °C or °F), `03` activity (the time and today's steps; distance,
+calories and sleep stay 0), `04` find the watch, `0C` device info, `0F` data
+days (none), `12` notification, `15` hour format, `1D` weather (the "now"
+packet: temperature and icon), `24` day history (empty). Other stock
+commands are ignored. Like the stock firmware it sends `0B percent
+charging` on its own: when the phone connects and whenever either changes.
 
 Maintenance (shared with the dumper; layouts in `firmware/dumper/README.md`):
 `60` status, `61` read flash, `62` CRC, `63` restart, `69` chip IDs. Then
@@ -163,6 +200,7 @@ RetroWatch's own:
 | `6B` | keep | `6B error` (0 = kept) |
 | `6C` | go back | `6C error`, then a restart 0.3 s later |
 | `6D` | prepare an update | `6D error gate erased total`: gate 0 closed, 1 open, 2 erasing, 3 failed |
+| `70` | face colours: `70 n (slot r g b) × n`, up to 4; slot 0 is the background, 1 the main colour | `70 n`; `F0 1` for a bad packet, `F0 2` for a slot the face hasn't got (then nothing changes) |
 
 ## Building
 
@@ -172,7 +210,7 @@ of which is in this repository.
 ```
 make TC32_HOME=… SDK=…      # _build/retrowatch.bin
 make check TC32_HOME=… SDK=…
-make test
+make test        # the power-cut tests, the face against the stock frames, the step counter
 python3 ../common/pack.py _build/retrowatch.bin retrowatch-update.bin
 ```
 

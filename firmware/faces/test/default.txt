@@ -1,0 +1,14 @@
+colour=00FFF7
+hour=9
+minute=41
+second=28
+month=12
+day=16
+steps=12345
+battery=64
+connected=1
+charging=0
+weather=4
+celsius=7
+fahrenheit=0
+has_weather=1
