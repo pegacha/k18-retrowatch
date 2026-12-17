@@ -37,8 +37,8 @@ enum lcd_panel {
 #define LCD_MAGENTA 0xF81F
 #define LCD_GREY    0x7BEF
 
-// Sets up the SPI pins and sends the panel's init table. Blocks for about
-// 150 ms.
+// Resets the panel, sets up the SPI pins and sends the init table. Blocks
+// for about 300 ms.
 void lcd_init(enum lcd_panel panel);
 
 void lcd_backlight(int on);

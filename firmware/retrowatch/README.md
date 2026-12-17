@@ -7,7 +7,7 @@ device-info reply. The stock firmware reports 2806. Our images report
 something below 100: the dumper 1, RetroWatch `FIRMWARE_VERSION` from
 `version.h`. Features only RetroWatch has are offered only while it runs.
 
-What it does so far (version 13; version 11 has run on the watch, on trial):
+What it does so far (version 14; versions 11 and 13 have run on the watch):
 
 - the display: the 160 × 80 pixels the stock firmware uses, its reset line
   held high and the init tables copied from the stock firmware, each with
@@ -51,8 +51,8 @@ weather again when it connects.
 | Input | What |
 |---|---|
 | Button press | next screen: face, message, info |
-| Button held 3 s | next display init table (if the picture is dark, upside down or shifted) |
-| Button held 10 s | go back to the previous firmware, or restart if there's nothing to go back to |
+| Button held 3 s | next display init table (if the picture is dark, upside down, shifted or in the wrong colours), as soon as 3 s are up; the info screen shows which |
+| Button held 10 s | go back to the previous firmware, or restart if there's nothing to go back to (it passes the 3 s hold on the way) |
 | Touch | next message page |
 | Any input during "find my watch" | stops it (screen and motor) |
 

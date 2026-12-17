@@ -11,6 +11,7 @@
 #define RAM_SHORT_SIDE 132
 
 #define SLEEP_OUT_WAIT_MS 120
+#define SOFT_RESET_WAIT_MS 150
 
 // Where the visible 160 x 80 starts in the panel's memory, per make. From the
 // stock firmware's tables at 0x19574 (columns) and 0x19404 (rows), set in
@@ -247,6 +248,15 @@ void lcd_init(enum lcd_panel panel)
 	gpio_set_data_strength(PIN_LCD_MOSI, 0);
 	gpio_set_data_strength(PIN_LCD_CLOCK, 0);
 	reg_spi_ctrl &= ~(FLD_SPI_DATA_OUT_DIS | FLD_SPI_RD);
+
+	// Start from the panel's defaults. Restarting the chip doesn't reset the
+	// panel, so whatever an earlier firmware or table set would stay: colour
+	// inversion did, after RetroWatch 11 (2026-12-17). The stock tables
+	// expect the state after power-on, which a software reset gives.
+	begin();
+	command(0x01);
+	end();
+	sleep_ms(SOFT_RESET_WAIT_MS);
 
 	// Wake the panel first: not every table does.
 	begin();

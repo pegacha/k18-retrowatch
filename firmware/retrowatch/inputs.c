@@ -19,6 +19,7 @@ static debounced_t charger;
 
 static u32 last_sample;
 static u32 pressed_at;
+static int hold_sent;
 static int restart_sent;
 
 // Returns 1 when the debounced level changed.
@@ -53,6 +54,7 @@ void inputs_init(void)
 	touch.level = touch.raw = gpio_read(PIN_TOUCH) ? 1 : 0;
 	charger.level = charger.raw = !gpio_read(PIN_CHARGER);
 	last_sample = clock_time();
+	pressed_at = last_sample;
 }
 
 enum input_event inputs_poll(void)
@@ -65,11 +67,16 @@ enum input_event inputs_poll(void)
 	if (debounce(&button, !gpio_read(PIN_BUTTON))) {
 		if (button.level) {
 			pressed_at = clock_time();
+			hold_sent = 0;
 			restart_sent = 0;
-		} else if (!restart_sent) {
-			int held = clock_time_exceed(pressed_at, INPUT_HOLD_MS * 1000);
-			return held ? INPUT_HOLD : INPUT_PRESS;
+		} else if (!hold_sent) {
+			return INPUT_PRESS;
 		}
+	}
+	// Holds act while the button is still down, as soon as they're reached.
+	if (button.level && !hold_sent && clock_time_exceed(pressed_at, INPUT_HOLD_MS * 1000)) {
+		hold_sent = 1;
+		return INPUT_HOLD;
 	}
 	if (button.level && !restart_sent && clock_time_exceed(pressed_at, INPUT_RESTART_MS * 1000)) {
 		restart_sent = 1;
