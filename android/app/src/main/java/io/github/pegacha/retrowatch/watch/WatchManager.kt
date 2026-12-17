@@ -9,9 +9,11 @@ import io.github.pegacha.retrowatch.ble.WatchConnection
 import io.github.pegacha.retrowatch.data.WatchPreferences
 import io.github.pegacha.retrowatch.protocol.DumperCommands
 import io.github.pegacha.retrowatch.protocol.DumperReply
+import io.github.pegacha.retrowatch.protocol.FlashBanks
 import io.github.pegacha.retrowatch.protocol.NotificationType
 import io.github.pegacha.retrowatch.protocol.Opcode
 import io.github.pegacha.retrowatch.protocol.ReplyParser
+import io.github.pegacha.retrowatch.protocol.RestoreState
 import io.github.pegacha.retrowatch.protocol.TelinkOta
 import io.github.pegacha.retrowatch.protocol.WatchCommands
 import io.github.pegacha.retrowatch.protocol.WatchFirmware
@@ -197,7 +199,11 @@ class WatchManager(
         try {
             waitForSettledLink()?.let { return it }
             if (!toStock) {
-                readWatchStatus()
+                val status = readWatchStatus()
+                if (status != null && status.state == RestoreState.FAILED && !status.banksKnown) {
+                    logBankHeaders()
+                    return RESCUE_MODE_REFUSED
+                }
                 speedUpLink()
             }
             // The vendor app's closing 02 FF follows the end packet, which has already restarted
@@ -289,6 +295,51 @@ class WatchManager(
         val status = readWatchStatus()
         connection.log.add("Update: the watch ${if (status?.updateAllowed == true) "still takes the update" else "no longer takes the update"}")
         return status?.updateAllowed == true
+    }
+
+    /**
+     * Logs the first 32 bytes of every 64 KB bank, and which of them our firmware's start-up
+     * check would take for the previous image (common/restore.c, looks_like_zeroed_image).
+     */
+    private suspend fun logBankHeaders() {
+        for (bank in 0 until FlashBanks.FLASH_SIZE step FlashBanks.BANK_STEP) {
+            val header = readFlashBlocks(bank, BANK_HEADER_BLOCKS)
+            if (header == null) {
+                connection.log.add("Bank 0x%05X: no answer".format(bank))
+                continue
+            }
+            val hex = header.joinToString("") { "%02x".format(it) }
+            val verdict = when {
+                bank == 0 -> "this firmware"
+                FlashBanks.looksLikePreviousImage(bank, header) -> "counts as a previous image"
+                else -> "not an image"
+            }
+            connection.log.add("Bank 0x%05X: %s (%s)".format(bank, hex, verdict))
+        }
+    }
+
+    /** Reads [blocks] × 16 bytes of the watch's flash, or returns null if some never come. */
+    private suspend fun readFlashBlocks(address: Int, blocks: Int): ByteArray? = coroutineScope {
+        val data = ByteArray(blocks * DumperCommands.READ_BLOCK)
+        val received = BooleanArray(blocks)
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            replies.first { reply ->
+                val piece = reply as? DumperReply.FlashData
+                val block = piece?.let { (it.address - address) / DumperCommands.READ_BLOCK } ?: -1
+                if (piece != null && block in 0 until blocks) {
+                    piece.data.copyInto(data, block * DumperCommands.READ_BLOCK)
+                    received[block] = true
+                }
+                received.all { it }
+            }
+        }
+        if (!connection.write(listOf(DumperCommands.readFlash(address, blocks)))) {
+            collector.cancel()
+            return@coroutineScope null
+        }
+        val finished = withTimeoutOrNull(STATUS_TIMEOUT_MS) { collector.join() } != null
+        collector.cancel()
+        if (finished) data else null
     }
 
     /**
@@ -449,6 +500,17 @@ class WatchManager(
         const val STATUS_TIMEOUT_MS = 3_000L
         const val OUR_PACKET_PAUSE_MS = 15L
         const val FAST_LINK_WAIT_MS = 3_000L
+        const val BANK_HEADER_BLOCKS = 2
+
+        /**
+         * Our firmware in rescue mode with no known banks lets the SDK write to the other bank
+         * without erasing it first, so the update can't land, and the receiver's clean-up after
+         * a failed packet could erase a bank its start-up check counts on (2026-12-17).
+         */
+        const val RESCUE_MODE_REFUSED = "RetroWatch is in its rescue mode and doesn't know its banks: " +
+            "it can't take an update this way, and a try could change what it starts next. " +
+            "Not sent; the log lists the banks."
+
         const val RESTARTED = "the watch restarted, so the update has to start again"
     }
 }
