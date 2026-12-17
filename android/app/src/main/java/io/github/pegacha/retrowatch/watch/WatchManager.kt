@@ -3,6 +3,7 @@ package io.github.pegacha.retrowatch.watch
 import android.content.Context
 import android.util.Log
 import io.github.pegacha.retrowatch.ble.ConnectionState
+import io.github.pegacha.retrowatch.ble.LinkSettings
 import io.github.pegacha.retrowatch.ble.WatchConnection
 import io.github.pegacha.retrowatch.data.WatchPreferences
 import io.github.pegacha.retrowatch.protocol.NotificationType
@@ -206,7 +207,10 @@ class WatchManager(
         if (_status.value.updating) return "a transfer is still running"
         _status.update { it.copy(updating = true) }
         try {
-            waitForSettledLink()?.let { return it }
+            // A watch stuck on its update screen never asks for its slow setting: it asks for
+            // its update setting instead, so either will do here.
+            waitForSettledLink(quietMs = STUCK_QUIET_PAUSE_MS) { isSlowSetting(it) || isUpdateSetting(it) }
+                ?.let { return it }
             return connection.writeUpdate(listOf(TelinkOta.endPacket(0))) {}
         } finally {
             _status.update { it.copy(updating = false) }
@@ -214,16 +218,19 @@ class WatchManager(
     }
 
     /**
-     * Waits until the link runs at the watch's own slow setting, then for a quiet moment.
-     * The KW18 drops links it can't keep up with: most die while Android runs them at 7.5 ms to
-     * read the services, and links that reach the watch's 62.5 ms request stay up. Call with
-     * [WatchStatus.updating] set, so nothing else is sent meanwhile. Returns null when settled,
-     * or why not.
+     * Waits until the link runs at a setting the watch asked for itself ([accept]; by default its
+     * slow setting), then for a quiet moment. The KW18 drops links it can't keep up with: most
+     * die while Android runs them at 7.5 ms to read the services, and links that reach the
+     * watch's 62.5 ms request stay up. Call with [WatchStatus.updating] set, so nothing else is
+     * sent meanwhile. Returns null when settled, or why not.
      */
-    private suspend fun waitForSettledLink(): String? {
-        connection.log.add("Update: waiting for the watch's slow link setting")
+    private suspend fun waitForSettledLink(
+        quietMs: Long = QUIET_PAUSE_MS,
+        accept: (LinkSettings) -> Boolean = ::isSlowSetting,
+    ): String? {
+        connection.log.add("Update: waiting for the watch's own link setting")
         val settled = withTimeoutOrNull(SETTLE_TIMEOUT_MS) {
-            connection.linkSettings.first { it != null && it.intervalMs >= SETTLED_INTERVAL_MS }
+            connection.linkSettings.first { it != null && accept(it) }
         }
         if (settled == null) {
             val last = connection.linkSettings.value
@@ -233,14 +240,21 @@ class WatchManager(
                 "the link stayed at %.2f ms instead of the watch's slower setting; reconnect and try again".format(last.intervalMs)
             }
         }
-        delay(QUIET_PAUSE_MS)
+        delay(quietMs)
         val now = connection.linkSettings.value
-        if (!isConnected || now == null || now.intervalMs < SETTLED_INTERVAL_MS) {
+        if (!isConnected || now == null || !accept(now)) {
             return "the link changed while waiting for it to settle; try again"
         }
         connection.log.add("Update: link settled at %.2f ms, latency %d".format(settled.intervalMs, settled.latency))
         return null
     }
+
+    /** The watch's own request in normal use: 62.5 ms, latency 20. */
+    private fun isSlowSetting(settings: LinkSettings) = settings.intervalMs >= SETTLED_INTERVAL_MS
+
+    /** The watch's request while it shows its update screen: 15 ms, latency 0, 1 s timeout. */
+    private fun isUpdateSetting(settings: LinkSettings) =
+        settings.latency == 0 && settings.timeoutMs == UPDATE_SETTING_TIMEOUT_MS
 
     private fun send(packets: List<ByteArray>) {
         if (connection.state.value != ConnectionState.READY || _status.value.updating) {
@@ -287,5 +301,7 @@ class WatchManager(
         const val SETTLE_TIMEOUT_MS = 30_000L
         /** Lets the replies to the sync that follows each connection come in first. */
         const val QUIET_PAUSE_MS = 3_000L
+        const val STUCK_QUIET_PAUSE_MS = 1_000L
+        const val UPDATE_SETTING_TIMEOUT_MS = 1_000
     }
 }
