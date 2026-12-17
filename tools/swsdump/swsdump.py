@@ -21,6 +21,9 @@ FIRMWARE_VERSION = "swsdump-sticks3 5"
 
 COMMAND_TIMEOUT_S = 5
 CONNECT_TIMEOUT_S = 15  # longest silence while connecting; it reports every 2 s
+# The StickS3's USB serial port buffers 256 bytes, so a whole page of hex in one
+# line can lose its tail. Writes go in pieces that fit with room to spare.
+WRITE_PIECE = 64
 
 
 class ProgrammerError(Exception):
@@ -40,6 +43,7 @@ class Programmer:
         while True:
             raw = self.port.readline()
             if not raw:
+                self.clear_line()
                 raise ProgrammerError(f"no answer to '{text}'")
             line = raw.decode("ascii", errors="replace").strip()
             if line.startswith("# swsdump-sticks3") and "ready" in line:
@@ -51,6 +55,12 @@ class Programmer:
                 return line[3:]
             elif line.startswith("ERR"):
                 raise ProgrammerError(f"'{text}' failed: {line[4:]}")
+
+    def clear_line(self):
+        """Ends any half-received line on the StickS3 and drops its reply."""
+        self.port.write(b"\n")
+        time.sleep(0.5)
+        self.port.reset_input_buffer()
 
     def wait_until_ready(self, attempts=10):
         """Waits for the firmware to answer, giving the StickS3 time to boot."""
@@ -92,9 +102,12 @@ class Programmer:
 
     def program(self, address, data):
         """Programs 1-256 bytes inside one erased 256-byte page."""
-        reply = self.command(f"write {address:x} {data.hex()}")
-        if int(reply, 16) != address:
-            raise ProgrammerError(f"bad reply to write at {address:06X}")
+        for offset in range(0, len(data), WRITE_PIECE):
+            piece = data[offset:offset + WRITE_PIECE]
+            piece_address = address + offset
+            reply = self.command(f"write {piece_address:x} {piece.hex()}")
+            if int(reply, 16) != piece_address:
+                raise ProgrammerError(f"bad reply to write at {piece_address:06X}")
 
     def probe(self):
         """Prints a raw view of the SWS line (the firmware's lines start with #)."""

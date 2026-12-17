@@ -60,8 +60,11 @@ Steps:
 7. The watch starts RetroWatch on trial. Open the app, let it connect, and
    keep RetroWatch on the firmware screen. Then the wires can come off.
 
-If it stops, leave the wires on and run the same line again: it reads the
-flash afresh and carries on with what still differs. The order it writes in
+If it stops, leave the wires on and run the same line again: it carries on
+with what still differs. Within 12 hours of a stopped run it starts from the
+backup that run saved (`--resume`), after reading the two first sectors again
+to check they haven't changed; otherwise it reads the whole flash afresh. The
+full read-back at the end checks every byte either way. The order it writes in
 keeps a complete image bootable after every single erase or program, so even
 a watch that loses power halfway starts something:
 1. RetroWatch into the second bank, with its boot flag blank. The watch still
@@ -72,8 +75,9 @@ a watch that loses power halfway starts something:
 5. The rest of the flash, as in the dump.
 
 `test_swsflash.py` checks this against a simulated StickS3. It stops the run
-at each of the ~800 erases and programs, runs again, and checks that it
-finishes. If it doesn't connect, the script probes the SWS line; send its
+at each erase and program, runs again (every second time from the saved
+backup), and checks that it finishes. Page writes go to the StickS3 in 64-byte
+pieces, since its USB serial port only buffers 256 bytes. If it doesn't connect, the script probes the SWS line; send its
 output.
 
 ## Wiring

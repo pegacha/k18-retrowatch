@@ -135,10 +135,17 @@ class FakeStick(Programmer):
             raise Stopped()
 
 
-def run(flash, images, target, rng, stop_at=None, glitch_rate=0.0):
+def run(flash, images, target, rng, stop_at=None, glitch_rate=0.0, resume_from=None):
+    """Runs an install; resume_from is the flash as an earlier run saved it."""
     stick = FakeStick(flash, images, rng, stop_at, glitch_rate)
     with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
-        swsflash.install(stick, target, os.path.join(folder, "backup.bin"), ask=False)
+        resume_path = None
+        if resume_from is not None:
+            resume_path = os.path.join(folder, "earlier-backup.bin")
+            with open(resume_path, "wb") as file:
+                file.write(resume_from)
+        swsflash.install(stick, target, os.path.join(folder, "backup.bin"), ask=False,
+                         resume_path=resume_path)
     return stick.writes
 
 
@@ -165,10 +172,13 @@ def main():
             sys.exit(f"FAIL: the run wasn't stopped at write {stop_at}")
         except Stopped:
             pass
-        run(flash, images, target, rng)
+        # Every second time, carry on from the backup the stopped run saved.
+        resume_from = bytes(now) if stop_at % 2 == 0 else None
+        run(flash, images, target, rng, resume_from=resume_from)
         if flash != target:
             sys.exit(f"FAIL: after a stop at write {stop_at}, running again didn't finish")
-    print(f"ok   stopped at each of the {writes} writes, then run again: always finished")
+    print(f"ok   stopped at each of the {writes} writes, then run again (half of them "
+          "from the saved backup): always finished")
 
     flash = bytearray(now)
     run(flash, images, target, rng, glitch_rate=0.05)

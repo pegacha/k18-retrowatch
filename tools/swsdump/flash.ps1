@@ -172,7 +172,16 @@ try {
     }
 
     Write-Host "`n== Putting $image on the watch (don't touch the watch's button)"
-    & $python swsflash.py $port $original --image $image --catalog catalog.txt
+    # A run that stopped saved the flash first; starting from that copy skips the
+    # full read. swsflash.py checks it still fits the watch before trusting it.
+    $flashArgs = @("swsflash.py", $port, $original, "--image", $image, "--catalog", "catalog.txt")
+    $backup = Get-ChildItem -Path . -Filter "kw18-flash-before-sws-*.bin" -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -gt (Get-Date).AddHours(-12) } |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($backup) {
+        $flashArgs += @("--resume", $backup.Name)
+    }
+    & $python @flashArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Host "`n== Probing the SWS line, for diagnosis"
         & $python swsdump.py $port --probe

@@ -218,6 +218,9 @@ def parse_args():
     parser.add_argument("--allow-other-dump", action="store_true",
                         help="accept a dump that isn't the KW18's known original")
     parser.add_argument("--yes", action="store_true", help="don't ask before writing")
+    parser.add_argument("--resume", metavar="BACKUP",
+                        help="start from the backup an earlier run saved, instead of reading "
+                             "the whole flash first")
     args = parser.parse_args()
     if not args.check_stick and (args.dump_or_output is None or args.image is None
                                  or args.catalog is None):
@@ -254,12 +257,40 @@ def connect(programmer):
                               "nothing was written")
 
 
-def install(programmer, target, backup_path, ask=True):
-    """Saves the flash to backup_path, writes the target and checks the whole flash."""
-    print("\n== Saving what the watch holds now")
-    current = dump(programmer, 0, FLASH_SIZE)
-    pathlib.Path(backup_path).write_bytes(current)
-    print(f"Saved {backup_path} (SHA-256 {hashlib.sha256(current).hexdigest()})")
+def resume_from_backup(programmer, backup_path):
+    """Returns the flash as an earlier run saved it, if the watch still matches it.
+
+    Only this tool may have written the flash since. Sectors it rewrote are written
+    again, which is harmless; the two first sectors are read again, because the boot
+    flag and marker in them are programmed without an erase. Returns None when they
+    no longer match, so the caller reads everything.
+    """
+    saved = pathlib.Path(backup_path).read_bytes()
+    if len(saved) != FLASH_SIZE:
+        print(f"\n{backup_path} isn't 512 KB, so it can't be used.")
+        return None
+    print(f"\n== Starting from {backup_path}, checking the two first sectors")
+    for address in (0, SECOND_BANK):
+        if dump(programmer, address, SECTOR_SIZE) != saved[address:address + SECTOR_SIZE]:
+            print(f"  sector {address:06X} changed since then.")
+            return None
+    return saved
+
+
+def install(programmer, target, backup_path, ask=True, resume_path=None):
+    """Saves the flash to backup_path, writes the target and checks the whole flash.
+
+    With resume_path, starts from a backup an earlier run saved instead of reading
+    the whole flash first.
+    """
+    current = None
+    if resume_path:
+        current = resume_from_backup(programmer, resume_path)
+    if current is None:
+        print("\n== Saving what the watch holds now")
+        current = dump(programmer, 0, FLASH_SIZE)
+        pathlib.Path(backup_path).write_bytes(current)
+        print(f"Saved {backup_path} (SHA-256 {hashlib.sha256(current).hexdigest()})")
 
     sectors = count_sectors(current, target)
     if sectors == 0:
@@ -307,7 +338,7 @@ def main():
         programmer = Programmer(port)
         try:
             connect(programmer)
-            install(programmer, target, backup_path, ask=not args.yes)
+            install(programmer, target, backup_path, ask=not args.yes, resume_path=args.resume)
             programmer.reset_watch()
         except ProgrammerError as error:
             sys.exit(f"\nError: {error}\nThe watch is left halted. Leave the wires on and run "
