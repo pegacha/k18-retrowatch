@@ -12,6 +12,7 @@
 #include "lcd.h"
 #include "messages.h"
 #include "motor.h"
+#include "power.h"
 #include "stack/ble/ble.h"
 #include "update_gate.h"
 #include "version.h"
@@ -264,8 +265,10 @@ static void draw_info(void)
 	if (update_gate_state() == GATE_PREPARING) {
 		end = add_text(lines[2], "ERASING ");
 		add_number(end, update_gate_sectors_done() * 100 / update_gate_sector_count());
+	} else if (update_gate_allowed()) {
+		add_text(lines[2], "UPDATES ON");
 	} else {
-		add_text(lines[2], update_gate_allowed() ? "UPDATES ON" : "");
+		add_text(lines[2], power_sleeps_when_idle() ? "SLEEP ON" : "SLEEP OFF");
 	}
 
 	end = add_text(lines[3], bluetooth_connected() ? "LINK ON" : "LINK OFF");
@@ -455,6 +458,11 @@ static void update_find(void)
 void screens_set_twelve_hour(int on)
 {
 	twelve_hour = on;
+}
+
+int screens_awake(void)
+{
+	return lit || finding || find_wanted;
 }
 
 int screens_face_has_colour(int index)

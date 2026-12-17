@@ -18,6 +18,9 @@ void screens_init(restore_report_t *report);
 // Call on every main-loop pass.
 void screens_poll(void);
 
+// 1 while the screen is lit or "find my watch" shows.
+int screens_awake(void);
+
 // The app's "find my watch" (opcode 0x04): a full-screen sign and the
 // motor's "find" pattern, until any input.
 void screens_find_watch(int on);

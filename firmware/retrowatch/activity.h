@@ -12,5 +12,8 @@ void activity_poll(void);
 
 u32 activity_steps_today(void);
 
+// The system tick at which the next accelerometer read is due.
+u32 activity_next_read(void);
+
 // 1 if the accelerometer answered and is counting.
 int activity_sensor_working(void);

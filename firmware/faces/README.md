@@ -57,7 +57,8 @@ All numbers are little-endian.
   in bit 0. A glyph takes width × ⌈height / 8⌉ bytes, the stock firmware's
   font format.
 - A **colour picture** has 1 byte per pixel, RGB332, rows top to bottom.
-  Byte 0 is black. Any other byte `b` goes to the panel as the RGB565 value
+  Byte 0 is transparent: the face's background colour shows (black before
+  RetroWatch 16). Any other byte `b` goes to the panel as the RGB565 value
   `(b & 0xE0) << 8 | 0x1800 | (b & 0x1C) << 6 | (b & 3) << 3 | 0xE7`, as the
   stock firmware sends it.
 

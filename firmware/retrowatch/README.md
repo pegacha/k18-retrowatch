@@ -7,7 +7,7 @@ device-info reply. The stock firmware reports 2806. Our images report
 something below 100: the dumper 1, RetroWatch `FIRMWARE_VERSION` from
 `version.h`. Features only RetroWatch has are offered only while it runs.
 
-What it does so far (version 15; versions 11 and 13 have run on the watch):
+What it does so far (version 16; versions 11, 13 and 15 have run on the watch):
 
 - the display: the 160 × 80 pixels the stock firmware uses, its reset line
   held high and the init tables copied from the stock firmware, each with
@@ -16,7 +16,8 @@ What it does so far (version 15; versions 11 and 13 have run on the watch):
 - the clock screen is a **watch face**: the stock face 2 rebuilt as a face
   file (`face.c`, format in `firmware/faces/README.md`), with every element
   live: time, seconds, date, today's steps, the weather icon and temperature
-  from the phone, Bluetooth and battery. Its colour is set from the app;
+  from the phone, Bluetooth and battery. Its colours (digits and background)
+  are set from the app; the weather icon's edges take the background;
 - the clock, set by the app's time sync;
 - notifications from the app, shown as pages, with the stock firmware's
   buzz (a longer pattern for calls);
@@ -27,7 +28,8 @@ What it does so far (version 15; versions 11 and 13 have run on the watch):
 - the button (PC7) and the touch key (PC2), and the charger input (PB2);
 - the stock command channel, and the maintenance commands our images share
   (`firmware/common/maintenance.h`);
-- its own update path (below).
+- its own update path (below);
+- sleep between Bluetooth events, as the stock firmware does (below).
 
 What it keeps in RAM only, so a restart loses it: today's steps, the
 weather, the face's colours, messages. The app sends the colours and the
@@ -44,7 +46,33 @@ weather again when it connects.
 | `battery.c` | the battery level |
 | `motor.c` | the vibration motor and its patterns |
 | `weather.c` | the weather and temperature unit from the phone |
+| `power.c` | when the chip may sleep, and what wakes it |
 | `messages.c`, `inputs.c`, `wall_clock.c`, `bluetooth.c`, `font.c` | notifications, button and touch, the clock, the Bluetooth side, the text font |
+
+## Sleep
+
+From version 16 the chip sleeps between Bluetooth events when nothing is
+going on, as the stock firmware does (traced in the notes, Hardware,
+"Power saving"). The SDK suspends it between connection or advertising
+events; the button (on low), the touch key (on high) and the charger (on the
+next change) wake it, and so does the next accelerometer read (every
+400 ms; its FIFO holds 640 ms). Up to version 15 it never slept.
+
+It stays awake:
+
+- **on trial**: an image that wasn't kept when it started never sleeps, so
+  installing and keeping work exactly as with version 15;
+- **for two minutes after every start**: a restart (the 10 s hold) always
+  gives a window that behaves as version 15 did, to connect and start an
+  update in;
+- **through updates**: from the moment the app asks for one (the gate is
+  preparing, then open) until the restart, and in a rescue;
+- while the maintenance channel streams flash or a restart is pending, the
+  screen is lit, the motor runs, or an input is changing or the button held.
+
+The button is the SWS pin as well: it keeps its SWS function, and only its
+GPIO wake bits are set. The info screen shows `SLEEP ON` or `SLEEP OFF`.
+`test/test_power.c` checks each of these rules.
 
 ## Buttons
 
@@ -158,6 +186,11 @@ complete image. The watch must then settle on one the phase allows, and
 nothing outside the two banks may change. All images in the test share one
 signature and layout, the worst case. A deliberately wrong keep order (zero
 the previous image first) fails at once.
+
+`test/test_power.c` runs `power.c` against stand-ins for the SDK and the
+other modules: awake on trial, in the first two minutes, through an update
+or a rescue and for every other reason, asleep otherwise, and the wake pins
+and timer it sets.
 
 `make check` adds the update path's functions to the list of code allowed to
 write flash, each with the callers allowed to start it.

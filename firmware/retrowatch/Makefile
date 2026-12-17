@@ -23,7 +23,7 @@ CP   = $(TC32_HOME)/bin/tc32-elf-objcopy
 SIZE = $(TC32_HOME)/bin/tc32-elf-size
 
 SRC = main.c accel.c activity.c battery.c bluetooth.c commands.c face.c face_builtin.c font.c \
-	inputs.c lcd.c messages.c motor.c pedometer.c screens.c wall_clock.c weather.c
+	inputs.c lcd.c messages.c motor.c pedometer.c power.c screens.c wall_clock.c weather.c
 COMMON_SRC = restore.c update_gate.c maintenance.c factory_data.c
 SDK_SRC = \
 	drivers/5316/gpio.c drivers/5316/analog.c drivers/5316/clock.c \
@@ -58,7 +58,8 @@ check: $(BUILD_DIR)/$(TARGET).bin
 	python3 $(COMMON)/check_image.py $(BUILD_DIR)/$(TARGET).dis $(BUILD_DIR)/$(TARGET).sym $<
 
 # Host tests (plain gcc): restore.c with simulated flash and power cuts, the
-# face drawn against frames of the stock face, and the step counter.
+# face drawn against frames of the stock face, the step counter, and when
+# the chip may sleep.
 HOST_CC = gcc -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter -I test/shim -I .
 
 test:
@@ -68,6 +69,8 @@ test:
 	$(BUILD_DIR)/test_face
 	$(HOST_CC) -o $(BUILD_DIR)/test_pedometer test/test_pedometer.c pedometer.c -lm
 	$(BUILD_DIR)/test_pedometer
+	$(HOST_CC) -I $(COMMON) -o $(BUILD_DIR)/test_power test/test_power.c power.c
+	$(BUILD_DIR)/test_power
 
 $(BUILD_DIR)/$(TARGET).bin: $(BUILD_DIR)/$(TARGET).elf
 	$(CP) -O binary $< $@

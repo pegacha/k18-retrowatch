@@ -3,8 +3,8 @@
 // trial: any restart goes back. Once the app has it kept, it boots for good
 // and takes its own updates into the other bank (common/update_gate.c).
 // Then it runs the watch: the display and its face, the clock, the button
-// and touch key, the motor, the battery, the step counter, and the stock command channel
-// the app talks to. README.md has the details.
+// and touch key, the motor, the battery, the step counter, sleep between
+// Bluetooth events, and the stock command channel the app talks to. README.md has the details.
 
 #include "tl_common.h"
 
@@ -16,6 +16,7 @@
 #include "factory_data.h"
 #include "inputs.h"
 #include "motor.h"
+#include "power.h"
 #include "restore.h"
 #include "screens.h"
 #include "stack/ble/ble.h"
@@ -65,6 +66,7 @@ int main(void)
 
 	commands_init(&restore_report, device_info);
 	bluetooth_init(mac, commands_handle, commands_link_changed);
+	power_init(&restore_report);
 	battery_init();
 	activity_init();
 	watchdog_feed();
@@ -80,6 +82,7 @@ int main(void)
 		commands_poll();
 		update_gate_poll();
 		screens_poll();
+		power_poll();
 	}
 	return 0;
 }

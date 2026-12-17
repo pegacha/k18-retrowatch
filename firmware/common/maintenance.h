@@ -55,3 +55,6 @@ void maintenance_request_reboot(void);
 
 // Call when the phone disconnects: drops a pending read.
 void maintenance_stop(void);
+
+// 1 while flash is streaming out or a restart is pending.
+int maintenance_busy(void);

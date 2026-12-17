@@ -178,8 +178,6 @@ void bluetooth_init(const u8 mac[6], bluetooth_command_fn on_command, bluetooth_
 
 	bls_app_registerEventCallback(BLT_EV_FLAG_CONNECT, &on_connect);
 	bls_app_registerEventCallback(BLT_EV_FLAG_TERMINATE, &on_disconnect);
-	// No sleep yet: the chip stays awake (see README.md, "Not done yet").
-	bls_pm_setSuspendMask(SUSPEND_DISABLE);
 }
 
 int bluetooth_send(const u8 *packet)

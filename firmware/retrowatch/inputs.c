@@ -91,6 +91,16 @@ enum input_event inputs_poll(void)
 	return INPUT_NONE;
 }
 
+static int unsettled(const debounced_t *input)
+{
+	return input->raw != input->level || input->same_count < STABLE_SAMPLES;
+}
+
+int inputs_settling(void)
+{
+	return button.level || unsettled(&button) || unsettled(&touch) || unsettled(&charger);
+}
+
 int inputs_button_down(void)
 {
 	return button.level;

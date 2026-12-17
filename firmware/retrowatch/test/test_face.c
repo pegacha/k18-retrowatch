@@ -50,12 +50,12 @@ void lcd_draw_mask(int x, int y, int width, int height, const u8 *bits, u16 colo
 	}
 }
 
-void lcd_draw_rgb332(int x, int y, int width, int height, const u8 *pixels)
+void lcd_draw_rgb332(int x, int y, int width, int height, const u8 *pixels, u16 background)
 {
 	for (int row = 0; row < height; ++row) {
 		for (int col = 0; col < width; ++col) {
 			u8 p = pixels[row * width + col];
-			put(x + col, y + row, p ? (p & 0xE0) << 8 | (p & 0x1C) << 6 | (p & 0x03) << 3 | 0x18E7 : 0);
+			put(x + col, y + row, p ? (p & 0xE0) << 8 | (p & 0x1C) << 6 | (p & 0x03) << 3 | 0x18E7 : background);
 		}
 	}
 }
@@ -355,10 +355,32 @@ static void test_broken_files(void)
 	face_load(face_builtin, size);
 }
 
+// On a coloured background the weather icon has no black square round it:
+// its pixels of 0 take the background.
+static void test_coloured_background(void)
+{
+	face_values_t values;
+	u32 colour;
+	read_case("default", &values, &colour);
+	face_load(face_builtin, face_builtin_size);
+	face_set_colour(0, 0x203060);
+	clear(face_background());
+	face_draw(&values, 1);
+	int black = 0;
+	for (int y = 0; y < HEIGHT; ++y) {
+		for (int x = 0; x < WIDTH; ++x) {
+			black += screen[y][x] == 0;
+		}
+	}
+	check(values.has_weather && black == 0, "a coloured background leaves no black pixels, weather icon included");
+	face_load(face_builtin, face_builtin_size);
+}
+
 int main(void)
 {
 	test_frames();
 	test_changes_only();
+	test_coloured_background();
 	test_temperatures();
 	test_broken_files();
 	if (failures) {

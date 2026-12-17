@@ -24,3 +24,7 @@ enum input_event inputs_poll(void);
 int inputs_button_down(void);
 int inputs_touched(void);
 int inputs_charging(void);
+
+// 1 while an input is changing (debouncing needs samples 10 ms apart) or the
+// button is held (its holds are timed).
+int inputs_settling(void);

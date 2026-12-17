@@ -351,7 +351,7 @@ static void draw_glyph(const asset_t *asset, int glyph, int x, int y, u16 colour
 	if (asset->kind == ASSET_MASK) {
 		lcd_draw_mask(x, y, asset->width, asset->height, data, colour, colours[0]);
 	} else {
-		lcd_draw_rgb332(x, y, asset->width, asset->height, data);
+		lcd_draw_rgb332(x, y, asset->width, asset->height, data, colours[0]);
 	}
 }
 

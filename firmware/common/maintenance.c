@@ -215,3 +215,8 @@ void maintenance_stop(void)
 {
 	stream_next = stream_end = 0;
 }
+
+int maintenance_busy(void)
+{
+	return stream_next < stream_end || reboot_pending;
+}

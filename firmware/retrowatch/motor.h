@@ -19,3 +19,6 @@ void motor_stop(void);
 
 // Call on every main-loop pass.
 void motor_poll(void);
+
+// 1 while a pattern is playing.
+int motor_running(void);

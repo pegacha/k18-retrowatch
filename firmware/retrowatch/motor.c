@@ -55,3 +55,8 @@ void motor_poll(void)
 		set_motor(1);
 	}
 }
+
+int motor_running(void)
+{
+	return on || buzzes_left > 0;
+}

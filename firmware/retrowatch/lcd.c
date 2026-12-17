@@ -335,13 +335,13 @@ void lcd_draw_mask(int x, int y, int width, int height, const u8 *bits, u16 colo
 	end();
 }
 
-void lcd_draw_rgb332(int x, int y, int width, int height, const u8 *pixels)
+void lcd_draw_rgb332(int x, int y, int width, int height, const u8 *pixels, u16 background)
 {
 	begin();
 	set_window(x, y, width, height);
 	for (int i = 0; i < width * height; ++i) {
 		u8 p = pixels[i];
-		send_pixel(p ? (p & 0xE0) << 8 | (p & 0x1C) << 6 | (p & 0x03) << 3 | 0x18E7 : 0);
+		send_pixel(p ? (p & 0xE0) << 8 | (p & 0x1C) << 6 | (p & 0x03) << 3 | 0x18E7 : background);
 	}
 	end();
 }

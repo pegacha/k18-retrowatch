@@ -8,7 +8,7 @@
 #include "wall_clock.h"
 
 // The FIFO holds 32 samples, 0.64 s at 50 a second: read well before it's full.
-#define READ_EVERY_MS 200
+#define READ_EVERY_MS 400  // the FIFO holds 640 ms; the sleeping chip wakes for each read
 #define READ_CHUNK 8
 #define SECONDS_PER_DAY 86400
 
@@ -59,6 +59,11 @@ void activity_poll(void)
 			break;
 		}
 	}
+}
+
+u32 activity_next_read(void)
+{
+	return last_read + READ_EVERY_MS * 1000 * sys_tick_per_us;
 }
 
 u32 activity_steps_today(void)

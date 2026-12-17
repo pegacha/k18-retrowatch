@@ -13,7 +13,7 @@
 #define PIN_LCD_CLOCK      GPIO_PC5
 
 // Inputs.
-#define PIN_BUTTON         GPIO_PC7   // low while pressed. Also the SWS debug pin, so it's only read, never set up
+#define PIN_BUTTON         GPIO_PC7   // low while pressed. Also the SWS debug pin, so it's only read, never set up (sleep sets only its wake bits)
 #define PIN_TOUCH          GPIO_PC2   // high while touched
 #define PIN_CHARGER        GPIO_PB2   // low while on the charger
 

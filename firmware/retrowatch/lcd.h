@@ -55,9 +55,10 @@ void lcd_fill_rect(int x, int y, int width, int height, u16 colour);
 // in bit 0, so a row of 8 takes `width` bytes (the stock firmware's fonts).
 void lcd_draw_mask(int x, int y, int width, int height, const u8 *bits, u16 colour, u16 background);
 
-// Draws a picture of RGB332 bytes, rows top to bottom. 0 is black; other
-// values get their low bits set, as the stock firmware sends them.
-void lcd_draw_rgb332(int x, int y, int width, int height, const u8 *pixels);
+// Draws a picture of RGB332 bytes, rows top to bottom. 0 is transparent:
+// it's drawn in `background`. Other values get their low bits set, as the
+// stock firmware sends them.
+void lcd_draw_rgb332(int x, int y, int width, int height, const u8 *pixels, u16 background);
 
 // Draws ASCII text in the 5 x 7 font (font.h), each dot `scale` pixels wide,
 // in cells of 6 x 8 dots.
