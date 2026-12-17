@@ -32,6 +32,7 @@
 //   connect            reset the watch, halt its CPU, find a working speed
 //   id                 read the chip ID (0x5316 for the TLSR8232)
 //   flashid            read the flash's JEDEC ID
+//   flashstatus        read the flash's status register (bits 2-4 protect blocks)
 //   read ADDR LEN      read LEN (1-256) flash bytes from hex address ADDR
 //   erase ADDR         erase the 4 KB flash sector at hex address ADDR
 //   write ADDR HEX     program 1-256 bytes (as hex) at ADDR, inside one
@@ -60,7 +61,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "swsdump-sticks3 4";
+constexpr char kVersion[] = "swsdump-sticks3 5";
 
 constexpr gpio_num_t kSwsPin = GPIO_NUM_1;  // Hat header
 constexpr gpio_num_t kResetPin = GPIO_NUM_10;  // Grove, white wire
@@ -105,7 +106,8 @@ constexpr uint32_t kFlashSize = 0x80000;  // TLSR8232F512, for the progress bar
 // Pulse timing, in CPU cycles. Set up in setup() from the CPU clock.
 uint32_t cyclesPerMicrosecond = 240;
 uint32_t shortPulse = 96;       // 400 ns, as telinkdebugger uses
-uint32_t replyTimeout = 7200;   // 30 us: longest wait for a reply edge
+uint32_t firstReplyTimeout = 96000;  // 400 us: longest wait for a reply to start
+uint32_t replyTimeout = 48000;       // 200 us: longest wait between reply edges
 
 portMUX_TYPE wireLock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -226,9 +228,15 @@ IRAM_ATTR int receiveByte() {
   time += 5 * shortPulse;
   waitUntil(time);
   driveHigh();
-  time += cyclesPerMicrosecond / 20;  // a quick push up, then the pull-up holds it
+  time += cyclesPerMicrosecond / 4;  // a quick push up, then the pull-up holds it
   waitUntil(time);
   release();
+
+  // The line can still read low for a moment after it's let go: wait for it
+  // to rise, so that isn't taken for the start of a bit.
+  if (!waitForLevel(true, replyTimeout)) {
+    return -1;
+  }
 
   // Record the slave's pulses: 8 data bits, then usually an end pulse.
   constexpr int kMaxPulses = 9;
@@ -236,7 +244,7 @@ IRAM_ATTR int receiveByte() {
   uint32_t riseTimes[kMaxPulses];
   int pulses = 0;
   while (pulses < kMaxPulses) {
-    if (!waitForLevel(false, replyTimeout)) {
+    if (!waitForLevel(false, pulses == 0 ? firstReplyTimeout : replyTimeout)) {
       break;
     }
     fallTimes[pulses] = now();
@@ -341,8 +349,13 @@ void stopWatchdog() {
 // ---------------------------------------------------------------------------
 // Flash access, through the chip's own SPI controller.
 
+// Selecting deselects first: if the last deselect was lost to a glitch on
+// the wire, the new command mustn't run on as part of the one before.
 void selectFlash(bool selected) {
-  writeRegister(kRegSpiControl, selected ? 0x00 : 0x01);
+  writeRegister(kRegSpiControl, 0x01);
+  if (selected) {
+    writeRegister(kRegSpiControl, 0x00);
+  }
 }
 
 // Sends `command` (and an address, if `withAddress`), then clocks in
@@ -702,6 +715,15 @@ void writeCommand(const char* arguments) {
   Serial.printf("OK %06lX\n", address);
 }
 
+void readFlashStatusCommand() {
+  uint8_t status = 0;
+  if (runFlashCommand(kFlashReadStatus, false, 0, &status, 1)) {
+    Serial.printf("OK %02X\n", status);
+  } else {
+    Serial.println("ERR no reply");
+  }
+}
+
 void readIdCommand() {
   uint16_t id;
   if (readChipId(&id)) {
@@ -759,6 +781,8 @@ void handleLine(const String& line) {
     readIdCommand();
   } else if (command == "flashid") {
     readFlashIdCommand();
+  } else if (command == "flashstatus") {
+    readFlashStatusCommand();
   } else if (command == "read") {
     readFlashCommand(arguments.c_str());
   } else if (command == "erase") {
@@ -801,7 +825,8 @@ void setup() {
 
   cyclesPerMicrosecond = getCpuFrequencyMhz();
   shortPulse = cyclesPerMicrosecond * 400 / 1000;
-  replyTimeout = cyclesPerMicrosecond * 30;
+  firstReplyTimeout = cyclesPerMicrosecond * 400;
+  replyTimeout = cyclesPerMicrosecond * 200;
 
   // Set both outputs high before they are enabled, so neither pin pulls
   // its line low while the StickS3 starts.

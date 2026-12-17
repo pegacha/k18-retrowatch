@@ -45,11 +45,16 @@ Steps:
 
    It always fetches the newest version, and so does a saved copy of
    `flash.ps1`: run as a file, it updates itself first. It downloads the tools
-   and the catalog's RetroWatch image into `%USERPROFILE%\kw18-flash`, finds
-   the dump by its SHA-256, and flashes the StickS3 if it doesn't already run
-   version 4. For that it may ask you to hold the StickS3's side button for
-   2 s (green LED blinks) and then press it once.
-5. It connects, saves the watch's flash as it is now
+   and the newest RetroWatch image (from the repository's catalog) into
+   `%USERPROFILE%\kw18-flash`, and finds the dump by its SHA-256. Nothing
+   already there is installed again:
+   - pyserial is installed only if it's missing;
+   - esptool is installed only if the StickS3 needs flashing;
+   - the StickS3 is flashed only if it doesn't already run version 5. For
+     that it may ask you to hold its side button for 2 s (green LED blinks)
+     and then press it once.
+5. It connects and checks the flash isn't write-protected. It never changes
+   the protection itself. Then it saves the watch's flash as it is now
    (`kw18-flash-before-sws-*.bin`), shows how many sectors differ and waits
    for Enter. Ctrl+C there stops it without writing anything.
 6. After Enter, it writes (a few minutes), reads the whole flash back, checks
@@ -172,6 +177,7 @@ Any serial terminal works. Send one command per line:
 | `connect` | resets the watch, halts its CPU, stops its watchdog |
 | `id` | reads the chip ID |
 | `flashid` | reads the flash's JEDEC ID |
+| `flashstatus` | reads the flash's status register (bits 2-4 protect blocks) |
 | `read ADDR LEN` | reads LEN (1-256) bytes at hex address ADDR |
 | `erase ADDR` | erases the 4 KB sector at hex address ADDR |
 | `write ADDR HEX` | programs 1-256 bytes inside one erased 256-byte page |
@@ -199,4 +205,6 @@ The SWS protocol was worked out by pvvx ([TlsrTools](https://github.com/pvvx/Tls
 with it ([m6-reveng](https://github.com/rbaron/m6-reveng)). David Given's
 [telinkdebugger](https://github.com/davidgiven/telinkdebugger) gave the pulse timing.
 The [FitPro LT715 project](https://github.com/e-labInnovations/FitPro-LT715-TLSR8232)
-gave the flash read sequence for this chip.
+gave the flash read sequence for this chip. ngxson's Flipper Zero app
+[Telink SWS](https://github.com/ngxson/flipper-telink) gave the reply handling, the
+deselect before each flash command and the write-protection check.

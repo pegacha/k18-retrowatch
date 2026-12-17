@@ -2,6 +2,11 @@
 # newest tools, flashes the StickS3 if it needs it, then runs swsflash.py,
 # which saves the watch's flash, asks once, and writes.
 #
+# Nothing already present is installed again: pyserial and esptool only if
+# missing (esptool only when the StickS3 needs flashing), the StickS3 only if
+# it doesn't run the right firmware. The RetroWatch image is always the
+# newest one in the repository's catalog.
+#
 # Run from PowerShell (this always gets the newest version):
 #   irm https://raw.githubusercontent.com/pegacha/kw18-retrowatch/main/tools/swsdump/flash.ps1 | iex
 #
@@ -122,6 +127,18 @@ function Find-OriginalDump {
     }
 }
 
+# Installs a Python package only if it isn't there already.
+function Install-PythonPackage {
+    param([string]$Python, [string]$Package, [string]$Module)
+    & $Python -c "import $Module" 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "$Package is already installed."
+        return
+    }
+    Write-Host "Installing $Package..."
+    Invoke-Checked $Python @("-m", "pip", "install", "--quiet", "--user", $Package) "Installing $Package"
+}
+
 # Flashes the StickS3. If its current firmware won't let esptool reset it into
 # download mode, asks for the button and tries again.
 function Install-StickFirmware {
@@ -160,8 +177,8 @@ try {
     Get-Source "$repositoryUrl/$imagePath" $image
     Write-Host "RetroWatch image: $image"
 
-    Write-Host "`n== Installing pyserial and esptool"
-    Invoke-Checked $python @("-m", "pip", "install", "--quiet", "--user", "--upgrade", "pyserial", "esptool") "Installing the Python packages"
+    Write-Host "`n== Checking pyserial"
+    Install-PythonPackage $python "pyserial" "serial"
 
     Write-Host "`n== Finding the watch's original dump"
     $original = Find-OriginalDump
@@ -172,6 +189,7 @@ try {
     & $python swsflash.py $port --check-stick
     if ($LASTEXITCODE -ne 0) {
         Write-Host "`n== Flashing the StickS3"
+        Install-PythonPackage $python "esptool" "esptool"
         Install-StickFirmware $python
         $port = Wait-StickPort
         Invoke-Checked $python @("swsflash.py", $port, "--check-stick") "Checking the StickS3 after flashing it"

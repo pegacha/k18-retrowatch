@@ -42,6 +42,7 @@ CHIP_ID = 0x5316            # TLSR8232
 RETROWATCH_SIGNATURE = b"KW18-retro-"
 OUR_SIGNATURE = b"KW18-"
 SECTOR_ATTEMPTS = 3
+STATUS_PROTECT = 0x1C       # BP0-BP2, as restore.c checks: with these clear nothing is protected
 
 # The KW18's dump from 2026-12-16 (kw18-flash-20261216-1932.bin and -1934.bin,
 # identical), taken with the stock firmware 2806 running.
@@ -244,7 +245,13 @@ def connect(programmer):
     jedec = programmer.flash_id()
     if flash_size_from_jedec(jedec) != FLASH_SIZE:
         raise ProgrammerError(f"flash JEDEC ID {jedec.hex().upper()} isn't a 512 KB flash")
-    print(f"Chip {chip_id:04X}, flash {jedec.hex().upper()} (512 KB)")
+    status = programmer.flash_status()
+    print(f"Chip {chip_id:04X}, flash {jedec.hex().upper()} (512 KB), status {status:02X}")
+    if status & STATUS_PROTECT:
+        # Writing the status register isn't something this tool does: a wrong value
+        # there can lock the flash for good.
+        raise ProgrammerError(f"the flash is write-protected (status {status:02X}); "
+                              "nothing was written")
 
 
 def install(programmer, target, backup_path, ask=True):

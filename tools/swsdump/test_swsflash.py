@@ -100,6 +100,8 @@ class FakeStick(Programmer):
             return "connected, chip ID 5316"
         if name == "flashid":
             return "C86013"
+        if name == "flashstatus":
+            return "00"
         if name == "reset":
             return ""
         if name == "read":
