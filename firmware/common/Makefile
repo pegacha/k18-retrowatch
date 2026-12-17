@@ -16,7 +16,7 @@ test:
 	$(BUILD_DIR)/test_update_path_16
 	gcc -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter -I test/shim -I . \
 		-o $(BUILD_DIR)/test_update_progress test/test_update_progress.c update_progress.c
-	$(BUILD_DIR)/test_update_progress
+	$(BUILD_DIR)/test_update_progress $(KW18_IMAGE)
 
 # The KW18 install over SWS (tools/swsdump/swsflash.py), on the watch's own
 # flash: the original dump published in firmware/stock (or another, with
@@ -51,6 +51,17 @@ test-kw18-next:
 	gcc -std=gnu99 -O2 -Wall -Wno-unused-parameter -I ../retrowatch -I test/shim \
 		-o $(BUILD_DIR)/test_kw18_install test/test_kw18_install.c
 	$(BUILD_DIR)/test_kw18_install $(BUILD_DIR)/kw18-now.bin $(KW18_NOW) "$(KW18_DUMP)" $(KW18_IMAGE)
+
+# A watch stuck in rescue mode (its update gate open, its banks unknown):
+# from a copy of its flash read over Bluetooth, the catalog's RetroWatch sent
+# as the rescue, its first start and its keep, with every power cut.
+#   make test-kw18-rescue WATCH_FLASH=/path/to/read.bin STUCK_IMAGE=/path/to/image.bin
+test-kw18-rescue:
+	@test -n "$(WATCH_FLASH)" -a -n "$(STUCK_IMAGE)" || (echo "Set WATCH_FLASH and STUCK_IMAGE"; exit 1)
+	@mkdir -p $(BUILD_DIR)
+	gcc -std=gnu99 -O2 -Wall -Wno-unused-parameter -I ../retrowatch -I test/shim \
+		-o $(BUILD_DIR)/test_kw18_install test/test_kw18_install.c
+	$(BUILD_DIR)/test_kw18_install --rescue "$(WATCH_FLASH)" "$(STUCK_IMAGE)" "$(KW18_DUMP)" $(KW18_IMAGE)
 
 clean:
 	rm -rf $(BUILD_DIR)

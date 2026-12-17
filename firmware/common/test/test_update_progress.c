@@ -1,13 +1,12 @@
 // Host test of update_progress.c: an update's packets as the app sends them,
-// for a real image (firmware/images), give the progress the update screen
-// shows; commands, repeats, a missing start command and the result too.
+// for a real image (the catalog's RetroWatch, from the Makefile), give the
+// progress the update screen shows; commands, repeats, a missing start
+// command and the result too.
 
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "update_progress.h"
-
-#define IMAGE "../images/kw18-retrowatch-16.bin"
 
 static int failures;
 
@@ -39,11 +38,11 @@ static void note_result(int code)
 	handled = code;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
-	FILE *file = fopen(IMAGE, "rb");
+	FILE *file = argc == 2 ? fopen(argv[1], "rb") : NULL;
 	if (!file) {
-		printf("FAIL: can't read %s\n", IMAGE);
+		printf("FAIL: usage: %s IMAGE (a packed RetroWatch image)\n", argv[0]);
 		return 1;
 	}
 	image_size = fread(image, 1, sizeof image, file);

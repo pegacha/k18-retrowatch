@@ -181,7 +181,8 @@ static void lose_power(void)
 	longjmp(power_lost, 1);
 }
 
-void flash_page_program(unsigned long addr, unsigned long len, unsigned char *buf)
+// The flash itself: a page program, cut short at cut_at.
+static void program_page(unsigned long addr, unsigned long len, unsigned char *buf)
 {
 	if ((addr & 0xFF) + len > 0x100) {
 		fail("a program crossed a page boundary");
@@ -201,6 +202,14 @@ void flash_page_program(unsigned long addr, unsigned long len, unsigned char *bu
 		lose_power();
 	}
 	check_bootable();
+}
+
+void flash_page_program(unsigned long addr, unsigned long len, unsigned char *buf)
+{
+	if (buf != staging) {
+		fail("restore.c wrote from somewhere other than its RAM staging buffer");
+	}
+	program_page(addr, len, buf);
 }
 
 void flash_erase_sector(unsigned long addr)
@@ -239,12 +248,12 @@ static void sdk_update(u32 target, enum image_id id)
 		if (offset == 0) {
 			page[8] = 0xFF;
 		}
-		flash_page_program(target + offset, length, page);
+		program_page(target + offset, length, page);
 	}
 	u8 flag = 0x4B;
-	flash_page_program(target + 8, 1, &flag);
+	program_page(target + 8, 1, &flag);
 	u8 zeros[4] = {0, 0, 0, 0};
-	flash_page_program((target != 0 ? 0 : booted_bank) + 8, 4, zeros);
+	program_page((target != 0 ? 0 : booted_bank) + 8, 4, zeros);
 }
 
 // The update gate's steps: release the other bank, erase it sector by

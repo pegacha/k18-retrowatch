@@ -81,7 +81,7 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
 
             if (status.runningRetroWatch) {
                 RetroWatchSection(state.dumperStatus, viewModel)
-                if (state.dumperStatus?.let { it.kept && !it.updateAllowed } == true) {
+                if (state.dumperStatus?.kept == true) {
                     SendImageSection(
                         title = "Send an update",
                         intro = "The update goes into the watch's other bank, where the previous firmware is: that " +
@@ -96,7 +96,7 @@ fun FirmwareScreen(onBack: () -> Unit, viewModel: FirmwareViewModel = viewModel(
             } else if (status.runningOurFirmware) {
                 DumperStatusSection(state.dumperStatus, viewModel)
             }
-            if (status.runningOurFirmware && state.dumperStatus?.updateAllowed == true) {
+            if (status.runningOurFirmware && state.dumperStatus?.let { it.updateAllowed && !it.kept } == true) {
                 SendImageSection(
                     title = "Rescue: send an image",
                     intro = "The watch couldn't put the previous firmware back, so it takes a new image into that " +

@@ -157,7 +157,8 @@ static void lose_power(void)
 	longjmp(power_lost, 1);
 }
 
-void flash_page_program(unsigned long addr, unsigned long len, unsigned char *buf)
+// The flash itself: a page program, cut short at cut_at.
+static void program_page(unsigned long addr, unsigned long len, unsigned char *buf)
 {
 	if ((addr & 0xFF) + len > 0x100) {
 		fail("a program crossed a page boundary");
@@ -179,6 +180,14 @@ void flash_page_program(unsigned long addr, unsigned long len, unsigned char *bu
 		lose_power();
 	}
 	check_bootable();
+}
+
+void flash_page_program(unsigned long addr, unsigned long len, unsigned char *buf)
+{
+	if (buf != staging) {
+		fail("restore.c wrote from somewhere other than its RAM staging buffer");
+	}
+	program_page(addr, len, buf);
 }
 
 void flash_erase_sector(unsigned long addr)

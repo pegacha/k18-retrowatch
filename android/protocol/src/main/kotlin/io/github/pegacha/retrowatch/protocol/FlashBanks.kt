@@ -7,7 +7,13 @@ object FlashBanks {
     /** Updates land on a 64 KB boundary. */
     const val BANK_STEP = 0x10000
 
-    private const val SECTOR_SIZE = 0x1000
+    const val SECTOR_SIZE = 0x1000
+
+    /** Where the boot ROM looks when bank 0 isn't valid. */
+    const val SECOND_BANK = 0x20000
+
+    /** An image's bank, up to the stock firmware's data at 0x1C000 and graphics at 0x3C000. */
+    const val UPDATE_ROOM = 0x1C000
     private const val VALID_FLAG = 0x4B
     private const val FLAG_OFFSET = 8
     private const val SIZE_OFFSET = 0x18

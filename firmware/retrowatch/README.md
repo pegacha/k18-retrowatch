@@ -131,7 +131,7 @@ restarts. The old RetroWatch is still valid and starts again.
 
 ### The update screen
 
-From RetroWatch 16, an update takes over the watch. From the first `6D`,
+From RetroWatch 17 (built as 16, never sent), an update takes over the watch. From the first `6D`,
 or the first update packet if the app skips it, the watch shows only the
 update screen, lit and awake until it restarts:
 
@@ -216,7 +216,13 @@ On the KW18's own flash (the original dump in `firmware/stock`), from
   it was installed sending the catalog's RetroWatch into bank 0, with each
   image's own layout.
 
-Both run every phase with every single and double power cut.
+- `make test-kw18-rescue WATCH_FLASH=… STUCK_IMAGE=…`: a watch stuck in
+  rescue mode, from a copy of its flash read over Bluetooth. The model must
+  first see what the watch reports; then the catalog's RetroWatch is sent
+  into the blank bank and kept in its first start.
+
+All run every phase with every single power cut, and with double power cuts
+where the phase is short enough.
 
 `test/test_update_progress.c` feeds the update screen's progress the
 packets of the real image: the start command, the size from packet 1,
@@ -254,7 +260,16 @@ write flash, each with the callers allowed to start it.
   by sending 16 from 15 on the KW18's own flash. The search now skips every
   bank inside this image or inside an image it already found, and
   `make test` also runs the update path with 16's layout.
-- **Rescue mode can't take an update into a bank that isn't blank.** With
+- **Writes must take their data from RAM.** The SDK's flash driver reads
+  the data while the flash is busy taking the write command, so data that
+  sits in flash comes back as garbage in mid-command (its `flash.c` says
+  so). Up to 16, keep and the update preparation wrote three constants
+  straight from flash. On the KW18 that zeroed RetroWatch 15's kept mark and
+  25 bytes over its backup header, so after the next restart 15 came up in
+  rescue mode, error 10 (2026-12-17). The other writes came from RAM. From
+  17, `program_and_verify()` copies every write into a RAM buffer first, and
+  the host tests fail any write that doesn't come from that buffer.
+- **Rescue mode can take an update only into a blank bank.** With
   the banks unknown, the SDK writes to its own default (the other bank)
   without erasing it. Its receiver forces byte 8 of the first packet to
   `FF`, writes, reads back and compares: over a cleared flag (`00`) the
@@ -263,7 +278,12 @@ write flash, each with the callers allowed to start it.
   preparation all need the image on trial or kept. So an image stuck this
   way can't change its flash over Bluetooth at all: RetroWatch 13 on the
   KW18 got into exactly that state. Before rescue mode is relied on, it needs
-  a safe way to clear the bank the SDK will write to. The only way out for
+  a safe way to clear the bank the SDK will write to. When that bank is
+  already blank (an update preparation erased it), the rescue works: the
+  SDK writes it packet by packet and, if a packet fails, erases what it
+  wrote and restarts, blank again. The app sends a rescue only after the
+  watch's own CRCs show every sector of that bank erased. RetroWatch 15 on
+  the KW18 was put right that way (2026-12-17). Otherwise the only way out for
   such a watch is opening it and writing over SWS (`tools/swsdump/README.md`,
   "Putting RetroWatch back on"), which brought the KW18 back to RetroWatch 15
   on 2026-12-17. That is an emergency recovery, never a plan.

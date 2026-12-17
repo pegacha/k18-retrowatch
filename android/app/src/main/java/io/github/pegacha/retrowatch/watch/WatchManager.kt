@@ -20,6 +20,7 @@ import io.github.pegacha.retrowatch.protocol.WatchFirmware
 import io.github.pegacha.retrowatch.protocol.WatchReply
 import io.github.pegacha.retrowatch.protocol.WeatherReport
 import java.time.LocalDateTime
+import java.util.zip.CRC32
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -202,8 +203,11 @@ class WatchManager(
                 // Without the watch's status there's no telling where the update would land.
                 val status = readWatchStatus() ?: return NO_STATUS_REFUSED
                 if (inRescueModeWithUnknownBanks(status)) {
-                    logBankHeaders()
-                    return RESCUE_MODE_REFUSED
+                    if (!rescueBankBlank(status)) {
+                        logBankHeaders()
+                        return RESCUE_MODE_REFUSED
+                    }
+                    connection.log.add("Update: rescue mode, and the bank it lands in is blank: sending")
                 }
                 speedUpLink()
             }
@@ -302,6 +306,38 @@ class WatchManager(
     /** See [RESCUE_MODE_REFUSED]. */
     private fun inRescueModeWithUnknownBanks(status: DumperReply.Status): Boolean =
         status.state == RestoreState.FAILED && !status.banksKnown
+
+    /**
+     * Whether the bank a rescue-mode update lands in is blank all the way, sector by sector. With
+     * its banks unknown our firmware leaves the SDK its own default: the other bank, written with
+     * no erase first. Into a blank bank that works, and a failed try erases only what it wrote;
+     * over anything else the first packet fails (see [RESCUE_MODE_REFUSED]).
+     */
+    private suspend fun rescueBankBlank(status: DumperReply.Status): Boolean {
+        val target = if (status.ownBank == 0) FlashBanks.SECOND_BANK else 0
+        for (address in target until target + FlashBanks.UPDATE_ROOM step FlashBanks.SECTOR_SIZE) {
+            val crc = readFlashCrc(address, FlashBanks.SECTOR_SIZE)
+            if (crc != ERASED_SECTOR_CRC) {
+                connection.log.add("Update: sector 0x%05X isn't blank (CRC %s)".format(address, crc?.let { "%08X".format(it) }))
+                return false
+            }
+        }
+        return true
+    }
+
+    /** The watch's CRC-32 of [length] bytes of flash, or null when no answer came. */
+    private suspend fun readFlashCrc(address: Int, length: Int): Int? = coroutineScope {
+        val answer = async(start = CoroutineStart.UNDISPATCHED) {
+            replies.first { it is DumperReply.FlashCrc && it.address == address } as DumperReply.FlashCrc
+        }
+        if (!connection.write(listOf(DumperCommands.flashCrc(address, length)))) {
+            answer.cancel()
+            return@coroutineScope null
+        }
+        val reply = withTimeoutOrNull(STATUS_TIMEOUT_MS) { answer.await() }
+        answer.cancel()
+        reply?.crc
+    }
 
     /**
      * Logs the first 32 bytes of every 64 KB bank, and which of them our firmware's start-up
@@ -507,6 +543,7 @@ class WatchManager(
         // Carrying on is only worth it with this much of the limit left.
         const val MIN_TIME_TO_RESUME_MS = 15_000L
         const val STATUS_TIMEOUT_MS = 3_000L
+        private val ERASED_SECTOR_CRC = CRC32().apply { update(ByteArray(FlashBanks.SECTOR_SIZE) { -1 }) }.value.toInt()
         const val OUR_PACKET_PAUSE_MS = 15L
         const val FAST_LINK_WAIT_MS = 3_000L
         const val BANK_HEADER_BLOCKS = 2
@@ -517,9 +554,9 @@ class WatchManager(
          * a failed packet could erase a bank its start-up check counts on (2026-12-17).
          */
         const val NO_STATUS_REFUSED = "The watch didn't say what state it's in, so nothing was sent. Try again."
-        const val RESCUE_MODE_REFUSED = "RetroWatch is in its rescue mode and doesn't know its banks: " +
-            "it can't take an update this way, and a try could change what it starts next. " +
-            "Not sent; the log lists the banks."
+        const val RESCUE_MODE_REFUSED = "RetroWatch is in its rescue mode and doesn't know its banks, and " +
+            "the bank an update would land in isn't blank: it can't take an update this way, and a try " +
+            "could change what it starts next. Not sent; the log lists the banks."
 
         const val RESTARTED = "the watch restarted, so the update has to start again"
     }

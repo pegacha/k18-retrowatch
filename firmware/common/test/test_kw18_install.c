@@ -14,12 +14,18 @@
 // taking an update into bank 0, that update kept (the search from bank 0
 // over the KW18's data), going back, and the stock firmware sent back in.
 //
-// Build and run: make test-kw18 in firmware/common, with KW18_DUMP set to the
-// original dump. The dump is private, so this test isn't part of make test.
+// With --rescue it starts instead from a flash read off the watch with a
+// RetroWatch stuck in rescue mode (its update gate open, its banks unknown),
+// and checks that sending a fixed image puts the watch right: the SDK's
+// rescue write into bank 0, the new image's first start, and its keep.
+//
+// Build and run: make test-kw18, test-kw18-next or test-kw18-rescue in
+// firmware/common.
 
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "tl_common.h"
 
@@ -159,13 +165,49 @@ static int complete_image(u32 bank)
 	return NO_IMAGE;
 }
 
+// What complete_image() found in each bank, kept until something writes
+// there: checking after every write is otherwise most of the test's time.
+static int known_image[2];
+static int image_known[2];
+
+static void forget_images(void)
+{
+	image_known[0] = image_known[1] = 0;
+}
+
+static void touched(u32 address)
+{
+	if (address >= BANK_A && address < BANK_A + BANK_ROOM) {
+		image_known[0] = 0;
+	} else if (address >= BANK_B && address < BANK_B + BANK_ROOM) {
+		image_known[1] = 0;
+	}
+}
+
+static int bank_image(u32 bank)
+{
+	int i = bank == BANK_A ? 0 : 1;
+	if (!image_known[i]) {
+		known_image[i] = complete_image(bank);
+		image_known[i] = 1;
+	}
+	return known_image[i];
+}
+
+// The flash as `state`, all of it.
+static void set_flash(const u8 *state)
+{
+	memcpy(flash, state, FLASH_BYTES);
+	forget_images();
+}
+
 static void check_bootable(void)
 {
 	u32 bank;
 	if (!rom_bank(&bank)) {
 		fail("nothing would boot");
 	}
-	if (memcmp(flash + bank + 8, "KNLT", 4) != 0 || complete_image(bank) == NO_IMAGE) {
+	if (memcmp(flash + bank + 8, "KNLT", 4) != 0 || bank_image(bank) == NO_IMAGE) {
 		fail("the ROM would start an incomplete image");
 	}
 }
@@ -189,11 +231,13 @@ static void lose_power(void)
 	longjmp(power_lost, 1);
 }
 
-void flash_page_program(unsigned long addr, unsigned long len, unsigned char *buf)
+// The flash itself: a page program, cut short at cut_at.
+static void program_page(unsigned long addr, unsigned long len, unsigned char *buf)
 {
 	if ((addr & 0xFF) + len > 0x100) {
 		fail("a program crossed a page boundary");
 	}
+	touched(addr);
 	++operations;
 	unsigned long done = len;
 	if (operations == cut_at) {
@@ -211,9 +255,18 @@ void flash_page_program(unsigned long addr, unsigned long len, unsigned char *bu
 	check_bootable();
 }
 
+void flash_page_program(unsigned long addr, unsigned long len, unsigned char *buf)
+{
+	if (buf != staging) {
+		fail("restore.c wrote from somewhere other than its RAM staging buffer");
+	}
+	program_page(addr, len, buf);
+}
+
 void flash_erase_sector(unsigned long addr)
 {
 	u32 sector = addr & ~0xFFFul;
+	touched(sector);
 	++operations;
 	if (operations == cut_at) {
 		for (u32 i = 0; i < 0x1000; ++i) {
@@ -230,7 +283,7 @@ void flash_erase_sector(unsigned long addr)
 // ---------------------------------------------------------------------------
 // What a booted image of ours does.
 
-enum action { NOTHING, KEEP, GO_BACK, UPDATE };
+enum action { NOTHING, KEEP, GO_BACK, UPDATE, RESCUE };
 
 static restore_report_t report;
 
@@ -247,12 +300,47 @@ static void sdk_update(u32 target, enum image_id id)
 		if (offset == 0) {
 			page[8] = 0xFF;
 		}
-		flash_page_program(target + offset, length, page);
+		program_page(target + offset, length, page);
 	}
 	u8 flag = 0x4B;
-	flash_page_program(target + 8, 1, &flag);
+	program_page(target + 8, 1, &flag);
 	u8 zeros[4] = {0, 0, 0, 0};
-	flash_page_program((target != 0 ? 0 : booted_bank) + 8, 4, zeros);
+	program_page((target != 0 ? 0 : booted_bank) + 8, 4, zeros);
+}
+
+static int rescuing;  // RetroWatch (the stuck image) may start in rescue mode
+
+// The SDK's update in a stuck image's rescue mode, with nothing aimed: its
+// own default, bank 0, as the image runs from the second bank. otaWrite()
+// writes each 16-byte packet with no erase first and reads it back; on a
+// mismatch it erases what it wrote, from the last sector down to the first,
+// and restarts. Modelled a page at a time (a cut leaves the same partial
+// state either way), checked packet by packet. Returns whether the image
+// went in whole.
+static int sdk_rescue(enum image_id id)
+{
+	u32 padded = (image_size[id] + 15) & ~15u;
+	for (u32 offset = 0; offset < padded; offset += 0x100) {
+		u8 page[0x100];
+		u32 length = padded - offset < 0x100 ? padded - offset : 0x100;
+		memset(page, 0xFF, sizeof page);
+		memcpy(page, images[id] + offset, image_size[id] - offset < length ? image_size[id] - offset : length);
+		if (offset == 0) {
+			page[8] = 0xFF;
+		}
+		program_page(offset, length, page);
+		if (memcmp(flash + offset, page, length) != 0) {
+			for (long sector = offset & ~0xFFFul; sector >= 0; sector -= 0x1000) {
+				flash_erase_sector(sector);
+			}
+			return 0;
+		}
+	}
+	u8 flag = 0x4B;
+	program_page(8, 1, &flag);
+	u8 zeros[4] = {0, 0, 0, 0};
+	program_page(booted_bank + 8, 4, zeros);
+	return 1;
 }
 
 // The update gate's steps: release the other bank, erase it, then the SDK.
@@ -276,7 +364,7 @@ static int boot(enum action action, enum image_id update_with)
 	if (!rom_bank(&bank)) {
 		fail("nothing boots");
 	}
-	int id = complete_image(bank);
+	int id = bank_image(bank);
 	if (id == STOCK) {
 		return STOCK;
 	}
@@ -286,7 +374,7 @@ static int boot(enum action action, enum image_id update_with)
 	bank_released = 0;
 	restore_stock_firmware(&report);
 	++runs;
-	if (report.state == RESTORE_FAILED) {
+	if (report.state == RESTORE_FAILED && !(rescuing && id == RW)) {
 		printf("error %d\n", report.error);
 		fail("the restore gave up on the KW18's flash");
 	}
@@ -303,6 +391,12 @@ static int boot(enum action action, enum image_id update_with)
 		break;
 	case UPDATE:
 		update(update_with);
+		break;
+	case RESCUE:
+		if (report.state != RESTORE_FAILED || report.banks_known) {
+			fail("not in rescue mode with its banks unknown");
+		}
+		sdk_rescue(update_with);
 		break;
 	case NOTHING:
 		break;
@@ -348,7 +442,7 @@ static void run_phase(const phase_t *phase, const u8 *start)
 {
 	scenario = phase->name;
 
-	memcpy(flash, start, FLASH_BYTES);
+	set_flash(start);
 	long first = operations;
 	cut_at = 0;
 	if (setjmp(power_lost) != 0) {
@@ -364,7 +458,7 @@ static void run_phase(const phase_t *phase, const u8 *start)
 	long recovery = 0;
 	for (long cut = 1; cut <= total; ++cut) {
 		for (long second = 0; second <= recovery + 1; ++second) {
-			memcpy(flash, start, FLASH_BYTES);
+			set_flash(start);
 			cut_at = operations + cut;
 			if (setjmp(power_lost) == 0) {
 				boot(phase->action, phase->update_with);
@@ -388,7 +482,7 @@ static void run_phase(const phase_t *phase, const u8 *start)
 
 static void advance(const phase_t *phase, u8 *state)
 {
-	memcpy(flash, state, FLASH_BYTES);
+	set_flash(state);
 	cut_at = 0;
 	scenario = phase->name;
 	if (setjmp(power_lost) != 0) {
@@ -424,10 +518,159 @@ static void find_layout(enum image_id id)
 	printf("%s: signature at %05X, backup area at %05X\n", kNames[id], signature_at[id], backup_at[id]);
 }
 
+// ---------------------------------------------------------------------------
+// The rescue.
+
+// Restarts as the owner would: whenever the stuck image comes back, the app
+// sends the rescue image again. Done when the rescue image runs, on trial
+// (when that's enough) or kept with nothing left to write.
+static int settle_rescue(long cut, int want_kept)
+{
+	for (int attempt = 0; attempt < MAX_BOOTS; ++attempt) {
+		cut_at = attempt == 0 && cut ? operations + cut : 0;
+		if (setjmp(power_lost) != 0) {
+			continue;
+		}
+		long before = operations;
+		int id = boot(NOTHING, NO_IMAGE);
+		if (id == RW && report.state == RESTORE_FAILED) {
+			if (report.banks_known) {
+				fail("stuck, and the update gate stays shut");
+			}
+			sdk_rescue(RW_NEXT);
+			continue;
+		}
+		if (id == RW_NEXT && report.state == RESTORE_KEPT && operations == before) {
+			cut_at = 0;
+			return id;
+		}
+		if (id == RW_NEXT && report.state == RESTORE_DONE && !want_kept) {
+			cut_at = 0;
+			return id;
+		}
+		if (id != RW && id != RW_NEXT) {
+			fail("an image other than RetroWatch started");
+		}
+	}
+	fail("the rescue image never ran");
+	return NO_IMAGE;
+}
+
+// One step from `start`, then with a power cut at every flash operation of
+// it, and with double_cuts, again at every operation of the restart after.
+// Each way the rescue image has to end up running.
+static void run_rescue_phase(const char *name, const u8 *start, enum action action,
+                             int want_kept, int double_cuts)
+{
+	scenario = name;
+	set_flash(start);
+	long first = operations;
+	cut_at = 0;
+	if (setjmp(power_lost) != 0) {
+		fail("power lost without a cut");
+	}
+	boot(action, RW_NEXT);
+	long total = operations - first;
+	if (settle_rescue(0, want_kept) != RW_NEXT) {
+		fail("the rescue image didn't run");
+	}
+	check_outside_banks();
+
+	long recovery = 0;
+	for (long cut = 1; cut <= total; ++cut) {
+		long seconds = double_cuts ? recovery + 1 : 0;
+		for (long second = 0; second <= seconds; ++second) {
+			set_flash(start);
+			cut_at = operations + cut;
+			if (setjmp(power_lost) == 0) {
+				boot(action, RW_NEXT);
+				fail("the cut never came");
+			}
+			long before = operations;
+			settle_rescue(second, 0);
+			if (second == 0 && operations - before > recovery) {
+				recovery = operations - before;
+			}
+			check_outside_banks();
+		}
+	}
+	printf("ok   %-48s %5ld flash operations, every %s power cut\n",
+	       name, total, double_cuts ? "single and double" : "single");
+}
+
+static int rescue(char **paths)
+{
+	u32 size;
+	load(paths[0], written, FLASH_BYTES, &size);
+	if (size != FLASH_BYTES) {
+		fail("the watch's flash isn't 512 KB");
+	}
+	load(paths[1], images[RW], BANK_ROOM, &image_size[RW]);
+	find_layout(RW);
+	load(paths[3], images[RW_NEXT], BANK_ROOM, &image_size[RW_NEXT]);
+	find_layout(RW_NEXT);
+	static u8 original[FLASH_BYTES];
+	load(paths[2], original, FLASH_BYTES, &size);
+	image_size[STOCK] = original[0x18] | original[0x19] << 8 | original[0x1A] << 16;
+	memcpy(images[STOCK], original, image_size[STOCK]);
+	memcpy(images[STOCK] + 8, "KNLT", 4);
+	rescuing = 1;
+
+	// The model must see what the watch reports: stuck, error 10, no banks.
+	scenario = "the watch as read";
+	set_flash(written);
+	cut_at = 0;
+	if (setjmp(power_lost) != 0) {
+		fail("power lost without a cut");
+	}
+	long before = operations;
+	if (boot(NOTHING, NO_IMAGE) != RW || booted_bank != BANK_B) {
+		fail("the read flash doesn't start the stuck RetroWatch from the second bank");
+	}
+	if (report.state != RESTORE_FAILED || report.error != RESTORE_ERR_BACKUP_HEADER_INVALID
+	    || report.banks_known || operations != before) {
+		printf("state %d error %d banks known %d\n", report.state, report.error, report.banks_known);
+		fail("the model doesn't see what the watch reports");
+	}
+	printf("ok   %-48s stuck, error 10, banks unknown, nothing written\n", scenario);
+
+	static u8 rescued[FLASH_BYTES], kept[FLASH_BYTES];
+	run_rescue_phase("the rescue into bank 0", written, RESCUE, 0, 0);
+
+	const phase_t send = {"the rescue into bank 0", RESCUE, RW_NEXT, RW_NEXT, {RW_NEXT, RW_NEXT}};
+	memcpy(rescued, written, FLASH_BYTES);
+	advance(&send, rescued);
+	run_rescue_phase("the rescue image's first start", rescued, NOTHING, 0, 1);
+
+	// Kept while it runs on trial, in that first start: a restart would hand
+	// the watch back to the stuck image, which is never to be kept.
+	run_rescue_phase("keep the rescue image in its first start", rescued, KEEP, 1, 1);
+
+	const phase_t keep = {"keep the rescue image in its first start", KEEP, NO_IMAGE, RW_NEXT, {RW_NEXT, RW_NEXT}};
+	memcpy(kept, rescued, FLASH_BYTES);
+	advance(&keep, kept);
+	if (running != RW_NEXT || report.state != RESTORE_KEPT) {
+		fail("the rescue image wasn't the one kept");
+	}
+	set_flash(kept);
+	scenario = "the kept rescue image restarts";
+	if (settle(0) != RW_NEXT || report.state != RESTORE_KEPT) {
+		fail("the kept rescue image didn't start kept");
+	}
+	printf("ok   %-48s kept, from bank 0, nothing written\n", scenario);
+
+	printf("all passed: %ld image start-ups from the watch's own flash\n", runs);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
+	if (argc == 6 && strcmp(argv[1], "--rescue") == 0) {
+		return rescue(argv + 2);
+	}
 	if (argc != 4 && argc != 5) {
-		printf("usage: %s TARGET_FLASH RETROWATCH_IMAGE ORIGINAL_DUMP [NEXT_IMAGE]\n", argv[0]);
+		printf("usage: %s TARGET_FLASH RETROWATCH_IMAGE ORIGINAL_DUMP [NEXT_IMAGE]\n"
+		       "       %s --rescue WATCH_FLASH STUCK_IMAGE ORIGINAL_DUMP RESCUE_IMAGE\n", argv[0], argv[0]);
 		return 1;
 	}
 	u32 size;
@@ -459,7 +702,7 @@ int main(int argc, char **argv)
 	}
 
 	scenario = "the written flash";
-	memcpy(flash, written, FLASH_BYTES);
+	set_flash(written);
 	check_bootable();
 	u32 bank;
 	if (!rom_bank(&bank) || bank != BANK_B || complete_image(BANK_B) != RW) {

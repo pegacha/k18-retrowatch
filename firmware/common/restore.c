@@ -86,6 +86,14 @@ enum header_state { HEADER_BLANK, HEADER_VALID, HEADER_BROKEN };
 static u8 chunk[CHUNK_SIZE];
 static u8 readback[CHUNK_SIZE];
 
+// What every write takes its data from. The SDK's flash driver reads the
+// data while the flash is taking the write command, so the data must not
+// be in flash itself (its flash.c says so): a constant there is read back
+// as garbage in mid-command. Copying everything here first keeps every
+// caller safe. RetroWatch 15 wrote constants straight from flash, and that
+// zeroed its kept mark and its backup header on the KW18 (2026-12-17).
+static u8 staging[CHUNK_SIZE];
+
 // The only sectors erase_sector() will touch, filled in as the steps unlock
 // them, and the bank restore_release_previous() gave up for an update.
 static u32 erasable[5];
@@ -164,10 +172,16 @@ static u32 read_word(u32 address)
 
 static int program_and_verify(u32 address, u32 length, const u8 *data)
 {
+	if (length > CHUNK_SIZE) {
+		return 0;
+	}
+	for (u32 i = 0; i < length; ++i) {
+		staging[i] = data[i];
+	}
 	for (int attempt = 0; attempt < WRITE_ATTEMPTS; ++attempt) {
-		flash_page_program(address, length, (u8 *)data);
+		flash_page_program(address, length, staging);
 		restore_read_flash(address, length, readback);
-		if (bytes_equal(readback, data, length)) {
+		if (bytes_equal(readback, staging, length)) {
 			return 1;
 		}
 	}
