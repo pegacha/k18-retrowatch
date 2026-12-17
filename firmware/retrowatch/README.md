@@ -266,12 +266,13 @@ write flash, each with the callers allowed to start it.
   by sending 16 from 15 on the KW18's own flash. The search now skips every
   bank inside this image or inside an image it already found, and
   `make test` also runs the update path with 16's layout.
-- **PB3 powers the display.** The stock firmware drives it high before
-  every display set-up (`0xEEF4`, then `0x5BE8`). RetroWatch up to 17
-  never touched it, and the panel worked only on whatever PB3 was left at:
-  on 17 the backlight came on over a blank panel, while commands, find and
-  the motor all worked (2026-12-17). From 18 it's driven high first, with
-  120 ms for the panel to power up.
+- **The display's ribbon cable.** On 2026-12-17 the backlight came on over
+  a blank panel on 15, 17 and 18 alike, while Bluetooth, commands and the
+  motor worked. Reseating the display's ribbon cable brought the picture
+  back. A blank panel with a working backlight is a connection fault first.
+  18 drove PB3 high as a guess (the stock firmware sets PB3 from a stored
+  setting before each display set-up, `0xEEF4`); 19 leaves it alone again,
+  as every RetroWatch whose display worked did.
 - **Writes must take their data from RAM.** The SDK's flash driver reads
   the data while the flash is busy taking the write command, so data that
   sits in flash comes back as garbage in mid-command (its `flash.c` says
