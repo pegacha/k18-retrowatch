@@ -20,6 +20,7 @@ enum attribute_handle {
 	H_GAP_SERVICE, H_DEVICE_NAME_DECL, H_DEVICE_NAME,
 	H_GATT_SERVICE, H_SERVICE_CHANGED_DECL, H_SERVICE_CHANGED, H_SERVICE_CHANGED_CCC,
 	H_VENDOR_SERVICE, H_COMMAND_DECL, H_COMMAND, H_REPLY_DECL, H_REPLY, H_REPLY_CCC,
+	H_BATTERY_SERVICE, H_BATTERY_LEVEL_DECL, H_BATTERY_LEVEL,
 	H_OTA_SERVICE, H_OTA_DECL, H_OTA_DATA,
 	H_END,
 };
@@ -37,6 +38,8 @@ static const u16 kServiceChangedUuid = GATT_UUID_SERVICE_CHANGE;
 static const u16 kVendorServiceUuid = 0x56FF;
 static const u16 kCommandUuid = 0x33F3;
 static const u16 kReplyUuid = 0x33F4;
+static const u16 kBatteryServiceUuid = SERVICE_UUID_BATTERY;
+static const u16 kBatteryLevelUuid = CHARACTERISTIC_UUID_BATTERY_LEVEL;
 static const u8 kOtaServiceUuid[16] = TELINK_OTA_UUID_SERVICE;
 static const u8 kOtaDataUuid[16] = TELINK_SPP_DATA_OTA;
 
@@ -62,6 +65,11 @@ static const u8 kReplyDecl[5] = {
 	U16_LO(H_REPLY), U16_HI(H_REPLY),
 	U16_LO(0x33F4), U16_HI(0x33F4),
 };
+static const u8 kBatteryLevelDecl[5] = {
+	CHAR_PROP_READ,
+	U16_LO(H_BATTERY_LEVEL), U16_HI(H_BATTERY_LEVEL),
+	U16_LO(CHARACTERISTIC_UUID_BATTERY_LEVEL), U16_HI(CHARACTERISTIC_UUID_BATTERY_LEVEL),
+};
 static const u8 kOtaDecl[19] = {
 	CHAR_PROP_READ | CHAR_PROP_WRITE_WITHOUT_RSP,
 	U16_LO(H_OTA_DATA), U16_HI(H_OTA_DATA),
@@ -74,6 +82,7 @@ static u8 service_changed_ccc[2];
 static u8 command_value[BLUETOOTH_PACKET_SIZE];
 static u8 reply_value[BLUETOOTH_PACKET_SIZE];
 static u8 reply_ccc[2];
+static u8 battery_level;
 static u8 ota_value;
 
 static int on_command_write(void *p);
@@ -96,6 +105,11 @@ static const attribute_t kAttributes[] = {
 	{0, ATT_PERMISSIONS_READ, 2, sizeof kReplyDecl, (u8 *)&kCharacteristicUuid, (u8 *)kReplyDecl, 0, 0},
 	{0, ATT_PERMISSIONS_READ, 2, sizeof reply_value, (u8 *)&kReplyUuid, reply_value, 0, 0},
 	{0, ATT_PERMISSIONS_RDWR, 2, sizeof reply_ccc, (u8 *)&kClientConfigUuid, reply_ccc, 0, 0},
+	// The standard battery level, which the app reads on connecting, as on
+	// the stock firmware
+	{3, ATT_PERMISSIONS_READ, 2, 2, (u8 *)&kPrimaryServiceUuid, (u8 *)&kBatteryServiceUuid, 0, 0},
+	{0, ATT_PERMISSIONS_READ, 2, sizeof kBatteryLevelDecl, (u8 *)&kCharacteristicUuid, (u8 *)kBatteryLevelDecl, 0, 0},
+	{0, ATT_PERMISSIONS_READ, 2, sizeof battery_level, (u8 *)&kBatteryLevelUuid, &battery_level, 0, 0},
 	// Telink update, only live when the restore failed (common/update_gate.h)
 	{3, ATT_PERMISSIONS_READ, 2, 16, (u8 *)&kPrimaryServiceUuid, (u8 *)kOtaServiceUuid, 0, 0},
 	{0, ATT_PERMISSIONS_READ, 2, sizeof kOtaDecl, (u8 *)&kCharacteristicUuid, (u8 *)kOtaDecl, 0, 0},
@@ -128,6 +142,8 @@ static void on_connect(u8 event, u8 *data, int length)
 static void on_disconnect(u8 event, u8 *data, int length)
 {
 	connected = 0;
+	reply_ccc[0] = 0;  // the next phone subscribes afresh
+	reply_ccc[1] = 0;
 	link_handler(0);
 }
 
@@ -174,4 +190,14 @@ int bluetooth_send(const u8 *packet)
 int bluetooth_connected(void)
 {
 	return connected;
+}
+
+int bluetooth_replies_on(void)
+{
+	return connected && (reply_ccc[0] & 1);
+}
+
+void bluetooth_set_battery_level(int percent)
+{
+	battery_level = (u8)percent;
 }

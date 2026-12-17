@@ -110,11 +110,13 @@ static void set_face_colours(const u8 *data, int length)
 }
 
 // `0B percent charging`, sent on its own as the stock firmware does: on
-// connecting and whenever either changes.
+// connecting and whenever either changes. "On connecting" waits until the
+// phone listens; sooner, the packet would be lost.
 static void send_battery_if_changed(void)
 {
+	bluetooth_set_battery_level(battery_percent());
 	int now = battery_percent() | (inputs_charging() ? 0x100 : 0);
-	if (now == battery_sent) {
+	if (now == battery_sent || !bluetooth_replies_on()) {
 		return;
 	}
 	u8 packet[PACKET_SIZE] = {OP_BATTERY, now & 0xFF, now >> 8};

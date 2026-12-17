@@ -209,9 +209,15 @@ private fun SendImageSection(title: String, intro: String, status: WatchStatus, 
             chosen.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         checks.forEach { check ->
-            Text((if (check.passed) "✓  " else "✗  ") + check.label, color = if (check.passed) Color.Unspecified else MaterialTheme.colorScheme.error)
+            val mark = when {
+                check.passed -> "✓  "
+                check.required -> "✗  "
+                else -> "!  "
+            }
+            val colour = if (check.passed || !check.required) Color.Unspecified else MaterialTheme.colorScheme.error
+            Text(mark + check.label, color = colour)
         }
-        Button(onClick = { confirming = true }, enabled = checks.all { it.passed }) { Text("Send to the watch") }
+        Button(onClick = { confirming = true }, enabled = checks.allowSend()) { Text("Send to the watch") }
     }
 
     if (confirming) {

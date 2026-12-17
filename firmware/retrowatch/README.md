@@ -7,7 +7,7 @@ device-info reply. The stock firmware reports 2806. Our images report
 something below 100: the dumper 1, RetroWatch `FIRMWARE_VERSION` from
 `version.h`. Features only RetroWatch has are offered only while it runs.
 
-What it does so far (version 12; version 11 has run on the watch, on trial):
+What it does so far (version 13; version 11 has run on the watch, on trial):
 
 - the display: the 160 × 80 pixels the stock firmware uses, its reset line
   held high and the init tables copied from the stock firmware, each with
@@ -190,7 +190,10 @@ calories and sleep stay 0), `04` find the watch, `0C` device info, `0F` data
 days (none), `12` notification, `15` hour format, `1D` weather (the "now"
 packet: temperature and icon), `24` day history (empty). Other stock
 commands are ignored. Like the stock firmware it sends `0B percent
-charging` on its own: when the phone connects and whenever either changes.
+charging` on its own: once the phone has switched on the reply channel's
+notifications after connecting, and whenever either changes. The standard
+battery level (service `0x180F`, `0x2A19`) can be read as on the stock
+firmware.
 
 Maintenance (shared with the dumper; layouts in `firmware/dumper/README.md`):
 `60` status, `61` read flash, `62` CRC, `63` restart, `69` chip IDs. Then

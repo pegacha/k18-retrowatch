@@ -20,3 +20,10 @@ void bluetooth_init(const u8 mac[6], bluetooth_command_fn on_command, bluetooth_
 int bluetooth_send(const u8 *packet);
 
 int bluetooth_connected(void);
+
+// 1 once the phone has switched on the reply channel's notifications:
+// packets sent before that are lost.
+int bluetooth_replies_on(void);
+
+// The value of the standard battery level characteristic (0x2A19).
+void bluetooth_set_battery_level(int percent);

@@ -47,7 +47,11 @@ import kotlinx.coroutines.withContext
 data class ChosenImage(val name: String, val image: FirmwareImage?, val problem: String?)
 
 /** One condition for sending an image, as the screen lists it. */
-data class SendCheck(val label: String, val passed: Boolean)
+/** One line of the list shown before a send. A check that isn't [required] is only a warning. */
+data class SendCheck(val label: String, val passed: Boolean, val required: Boolean = true)
+
+/** Whether a send may go ahead: every required check passes. */
+fun List<SendCheck>.allowSend() = all { it.passed || !it.required }
 
 /** Progress of a firmware transfer, or how it ended. */
 data class Transfer(val sent: Int, val total: Int, val finished: Boolean = false, val message: String? = null)
@@ -189,8 +193,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
             // RetroWatch's own update path: the image goes into the other bank.
             checks += SendCheck("RetroWatch is kept (a trial image can't take updates)", ourStatus.kept)
             checks += SendCheck("Image fits a bank (${BANK_ROOM / 1024} KB)", image != null && image.size <= BANK_ROOM)
-            checks += SendCheck("Battery at least $MIN_BATTERY% (now ${status.batteryPercent ?: "?"}%)",
-                (status.batteryPercent ?: 0) >= MIN_BATTERY)
+            checks += batteryCheck(status)
         } else if (status.runningOurFirmware) {
             checks += SendCheck("The watch is stuck and takes updates", ourStatus?.updateAllowed == true)
             checks += SendCheck("Image fits before our image (${(ourStatus?.let(::updateRoom) ?: 0) / 1024} KB)",
@@ -202,8 +205,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
             checks += SendCheck("Image is ours (dumper or RetroWatch), with an identity block", image != null && image.isOurs && image.hasIdentityBlock)
             checks += SendCheck("Image fits the second bank, short of the stock graphics (${BANK_ROOM / 1024} KB)",
                 image != null && image.size <= BANK_ROOM)
-            checks += SendCheck("Battery at least $MIN_BATTERY% (now ${status.batteryPercent ?: "?"}%)",
-                (status.batteryPercent ?: 0) >= MIN_BATTERY)
+            checks += batteryCheck(status)
             checks += SendCheck("Not paired in Android's Bluetooth settings (the dumper can't encrypt a link)",
                 status.savedAddress != null && !isBonded(status.savedAddress))
         }
@@ -211,12 +213,26 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
         return checks
     }
 
-    /** Sends the chosen image, if every one of [sendChecks] passes. */
+    /**
+     * A warning, never a gate: the watch's battery isn't always known (RetroWatch before
+     * version 13 never reported it), and the update itself doesn't care.
+     */
+    private fun batteryCheck(status: WatchStatus): SendCheck {
+        val percent = status.batteryPercent
+        val label = when {
+            percent == null -> "Battery level unknown: better on the charger"
+            percent < LOW_BATTERY -> "Battery low ($percent%): better on the charger"
+            else -> "Battery at $percent%"
+        }
+        return SendCheck(label, percent != null && percent >= LOW_BATTERY, required = false)
+    }
+
+    /** Sends the chosen image, if every required one of [sendChecks] passes. */
     fun sendImage() {
         val status = watchManager.status.value
         val current = _state.value
         val chosen = current.chosen?.image ?: return
-        if (!sendChecks(status, current).all { it.passed }) return
+        if (!sendChecks(status, current).allowSend()) return
 
         viewModelScope.launch {
             val image = try {
@@ -488,7 +504,7 @@ class FirmwareViewModel(application: Application) : AndroidViewModel(application
     companion object {
         private const val TAG = "FirmwareViewModel"
         /** The vendor app's own minimum for an update. */
-        private const val MIN_BATTERY = 20
+        private const val LOW_BATTERY = 20
         private const val MAX_PIN_CHANGES = 40
         private const val MAX_IMAGE_FILE = 512 * 1024
         private const val DEFAULT_FLASH_SIZE = 512 * 1024
