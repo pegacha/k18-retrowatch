@@ -199,8 +199,9 @@ class WatchManager(
         try {
             waitForSettledLink()?.let { return it }
             if (!toStock) {
-                val status = readWatchStatus()
-                if (status != null && status.state == RestoreState.FAILED && !status.banksKnown) {
+                // Without the watch's status there's no telling where the update would land.
+                val status = readWatchStatus() ?: return NO_STATUS_REFUSED
+                if (inRescueModeWithUnknownBanks(status)) {
                     logBankHeaders()
                     return RESCUE_MODE_REFUSED
                 }
@@ -293,9 +294,14 @@ class WatchManager(
      */
     private suspend fun updateGateStillOpen(): Boolean {
         val status = readWatchStatus()
-        connection.log.add("Update: the watch ${if (status?.updateAllowed == true) "still takes the update" else "no longer takes the update"}")
-        return status?.updateAllowed == true
+        val takesIt = status != null && status.updateAllowed && !inRescueModeWithUnknownBanks(status)
+        connection.log.add("Update: the watch ${if (takesIt) "still takes the update" else "no longer takes the update"}")
+        return takesIt
     }
+
+    /** See [RESCUE_MODE_REFUSED]. */
+    private fun inRescueModeWithUnknownBanks(status: DumperReply.Status): Boolean =
+        status.state == RestoreState.FAILED && !status.banksKnown
 
     /**
      * Logs the first 32 bytes of every 64 KB bank, and which of them our firmware's start-up
@@ -507,6 +513,7 @@ class WatchManager(
          * without erasing it first, so the update can't land, and the receiver's clean-up after
          * a failed packet could erase a bank its start-up check counts on (2026-12-17).
          */
+        const val NO_STATUS_REFUSED = "The watch didn't say what state it's in, so nothing was sent. Try again."
         const val RESCUE_MODE_REFUSED = "RetroWatch is in its rescue mode and doesn't know its banks: " +
             "it can't take an update this way, and a try could change what it starts next. " +
             "Not sent; the log lists the banks."
