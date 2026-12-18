@@ -75,6 +75,7 @@ static int find_changed;
 static int twelve_hour;
 static int message_page;
 static int background_changed;
+static int display_setup_wanted;
 static int updating;
 static int update_result_shown;
 static u32 update_result_since;
@@ -563,6 +564,11 @@ void screens_poll(void)
 		handle_input(event);
 	}
 
+	if (display_setup_wanted) {
+		display_setup_wanted = 0;
+		lcd_init(LCD_PANEL_TYPE9);
+		show(current);
+	}
 	if (find_changed) {
 		update_find();
 	}
@@ -623,6 +629,13 @@ static void update_find(void)
 void screens_set_twelve_hour(int on)
 {
 	twelve_hour = on;
+}
+
+// Called from the command handler: the set-up takes about 300 ms, so it
+// waits for the main loop.
+void screens_set_up_display_again(void)
+{
+	display_setup_wanted = 1;
 }
 
 int screens_awake(void)

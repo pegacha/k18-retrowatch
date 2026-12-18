@@ -7,6 +7,7 @@
 #include "bluetooth.h"
 #include "drivers.h"
 #include "inputs.h"
+#include "lcd.h"
 #include "maintenance.h"
 #include "messages.h"
 #include "screens.h"
@@ -30,6 +31,7 @@ enum opcode {
 	OP_WEATHER          = 0x1D,
 	OP_DAY_HISTORY      = 0x24,
 	OP_FACE_COLOURS     = 0x70,  // ours: the face's colours
+	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again
 };
 
 // OP_FACE_COLOURS: up to this many (index, r, g, b) after the count.
@@ -112,6 +114,16 @@ static void set_face_colours(const u8 *data, int length)
 // `0B percent charging`, sent on its own as the stock firmware does: on
 // connecting and whenever either changes. "On connecting" waits until the
 // phone listens; sooner, the packet would be lost.
+static void handle_display(const u8 *data, int length)
+{
+	if (length > 1 && data[1] == 1) {
+		screens_set_up_display_again();
+	}
+	u8 packet[PACKET_SIZE] = {OP_DISPLAY};
+	lcd_read_report(packet + 1);
+	send_packet(packet);
+}
+
 static void send_battery_if_changed(void)
 {
 	bluetooth_set_battery_level(battery_percent());
@@ -160,6 +172,7 @@ void commands_handle(const u8 *data, int length)
 	case OP_WEATHER:          weather_receive(data, length); break;
 	case OP_DAY_HISTORY:      reply_day_history(); break;
 	case OP_FACE_COLOURS:     set_face_colours(data, length); break;
+	case OP_DISPLAY:          handle_display(data, length); break;
 	default:
 		if (maintenance_handle(data, length)) {
 			break;

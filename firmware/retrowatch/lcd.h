@@ -16,9 +16,8 @@
 #define LCD_CHAR_HEIGHT 8
 
 // The stock firmware knows three panel makes and picks one by the panel's ID.
-// This firmware doesn't read the ID yet: it starts with type 9, the one our
-// KW18 has (seen on the watch, 2026-12-17), and the button can step through
-// the others (screens.c).
+// This firmware reads the ID but only reports it (lcd_read_report): it
+// always uses type 9, the one our KW18 has (seen on the watch, 2026-12-17).
 enum lcd_panel {
 	LCD_PANEL_DEFAULT = 0,  // the stock firmware's usual table
 	LCD_PANEL_TYPE9,
@@ -42,6 +41,13 @@ enum lcd_panel {
 void lcd_init(enum lcd_panel panel);
 
 void lcd_backlight(int on);
+
+// What the panel answers, read the way the stock firmware reads its ID:
+// the 4 bytes of ID (command 04) read at the start of lcd_init(), the ID
+// again now, 5 bytes of display status (09) and 2 of power mode (0A). All FF
+// or all 00 means nothing answered. Needs lcd_init() first.
+#define LCD_REPORT_SIZE 15
+void lcd_read_report(u8 out[LCD_REPORT_SIZE]);
 
 // Fills the panel's whole memory, beyond the visible area, so that
 // differences between panel makes in where the image starts don't leave

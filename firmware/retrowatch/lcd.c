@@ -19,6 +19,9 @@
 static int column_offset;
 static int row_offset;
 
+// The panel's ID as read at the start of lcd_init(), before anything was sent.
+static u8 id_at_start[4];
+
 // Init tables from the stock firmware, as (kind, byte) pairs: kind 0 is a
 // command, 1 a data byte for the command before it.
 #define C(v) 0, (v)
@@ -218,6 +221,59 @@ static void send_table(const u8 *table, int length)
 }
 
 // ---------------------------------------------------------------------------
+// Reading from the panel, as the stock firmware 2806 reads its ID (0xD788,
+// 0xD9F8, 0x11724): the SPI pins become plain GPIO, the command is clocked
+// out, then the reply is clocked in on the same data line, which the panel
+// drives once the command is in.
+
+static void clock_pulse(void)
+{
+	gpio_write(PIN_LCD_CLOCK, 1);
+	gpio_write(PIN_LCD_CLOCK, 0);
+}
+
+static void read_from_panel(u8 cmd, u8 *out, int length)
+{
+	gpio_set_func(PIN_LCD_MOSI, AS_GPIO);
+	gpio_set_func(PIN_LCD_CLOCK, AS_GPIO);
+	gpio_write(PIN_LCD_CLOCK, 0);
+	gpio_set_output_en(PIN_LCD_CLOCK, 1);
+	gpio_set_output_en(PIN_LCD_MOSI, 1);
+
+	begin();
+	gpio_write(PIN_LCD_DC, 0);
+	for (int bit = 7; bit >= 0; --bit) {
+		gpio_write(PIN_LCD_MOSI, (cmd >> bit) & 1);
+		clock_pulse();
+	}
+	gpio_write(PIN_LCD_DC, 1);
+
+	gpio_set_output_en(PIN_LCD_MOSI, 0);
+	gpio_setup_up_down_resistor(PIN_LCD_MOSI, GPIO_PULL_UP_10K);
+	for (int i = 0; i < length; ++i) {
+		u8 value = 0;
+		for (int bit = 0; bit < 8; ++bit) {
+			clock_pulse();
+			value = (value << 1) | (gpio_read(PIN_LCD_MOSI) ? 1 : 0);
+		}
+		out[i] = value;
+	}
+	end();
+
+	gpio_setup_up_down_resistor(PIN_LCD_MOSI, GPIO_PULL_UP_DOWN_FLOAT);
+	gpio_set_func(PIN_LCD_MOSI, AS_SPI_MDO);
+	gpio_set_func(PIN_LCD_CLOCK, AS_SPI_MCK);
+}
+
+void lcd_read_report(u8 out[LCD_REPORT_SIZE])
+{
+	memcpy(out, id_at_start, sizeof id_at_start);
+	read_from_panel(0x04, out + 4, 4);   // the ID again, now
+	read_from_panel(0x09, out + 8, 5);   // the display status
+	read_from_panel(0x0A, out + 13, 2);  // the power mode
+}
+
+// ---------------------------------------------------------------------------
 
 void lcd_init(enum lcd_panel panel)
 {
@@ -248,6 +304,9 @@ void lcd_init(enum lcd_panel panel)
 	gpio_set_data_strength(PIN_LCD_MOSI, 0);
 	gpio_set_data_strength(PIN_LCD_CLOCK, 0);
 	reg_spi_ctrl &= ~(FLD_SPI_DATA_OUT_DIS | FLD_SPI_RD);
+
+	// The stock firmware reads the ID first, to pick its table.
+	read_from_panel(0x04, id_at_start, sizeof id_at_start);
 
 	// Start from the panel's defaults. Restarting the chip doesn't reset the
 	// panel, so whatever an earlier firmware or table set would stay: colour
