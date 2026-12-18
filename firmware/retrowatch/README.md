@@ -385,6 +385,7 @@ RetroWatch's own:
 | `70` | face colours: `70 n (slot r g b) × n`, up to 4; slot 0 is the background, 1 the main colour | `70 n`; `F0 1` for a bad packet, `F0 2` for a slot the face hasn't got (then nothing changes) |
 | `71` | display (from 20): `71 00` reads the panel; `71 01` also runs the display's whole set-up again (from 22 with the reset pulse) and redraws, once the reply is sent | `71` then 15 bytes: the panel ID (command `04`, 4 bytes) read at start-up, the ID now, the display status (`09`, 5 bytes), the power mode (`0A`, 2 bytes). All `FF` or all `00` means nothing answered |
 | `72` | motion (from 25): the accelerometer's latest sample, and the stack's margin | `72 x y z unused`: x, y, z signed 16-bit little-endian in milli-g; then the bytes of stack never touched since start-up, 16-bit (`stack_check.c`) |
+| `73` | a test for the touch key (from 26): `73 pin level` drives PB3 (`03`) or PB5 (`05`), the two lines the stock firmware drives high while awake and low for sleep, low (`00`) or high (`01`), or lets it float again (`02`), as RetroWatch leaves them | `73 pin level`; `F3 01` for any other pin or level |
 
 ## Building
 

@@ -11,8 +11,8 @@
 #include "maintenance.h"
 #include "messages.h"
 #include "schedule.h"
-#include "stack_check.h"
 #include "screens.h"
+#include "stack_check.h"
 #include "wall_clock.h"
 #include "weather.h"
 
@@ -47,6 +47,7 @@ enum opcode {
 	OP_FACE_COLOURS     = 0x70,  // ours: the face's colours
 	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again
 	OP_MOTION_SAMPLE    = 0x72,  // ours: the accelerometer's latest sample, and the stack's margin
+	OP_TEST_PIN         = 0x73,  // ours, a test: drive PB3 or PB5, or let it float
 };
 
 // OP_FACE_COLOURS: up to this many (index, r, g, b) after the count.
@@ -161,6 +162,28 @@ static void reply_motion_sample(void)
 	send_packet(packet);
 }
 
+// 73 pin level, a test for the touch key: PB3 or PB5 (pin 3 or 5), the two
+// lines the stock firmware drives high while awake and low for sleep, as an
+// output low (0) or high (1), or floating again (2), as RetroWatch leaves
+// them. Replies 73 pin level, or F3 1 for anything else.
+static void set_test_pin(const u8 *data, int length)
+{
+	if (length < 3 || (data[1] != 3 && data[1] != 5) || data[2] > 2) {
+		maintenance_send_failure(OP_TEST_PIN, 1);
+		return;
+	}
+	GPIO_PinTypeDef pin = data[1] == 3 ? GPIO_PB3 : GPIO_PB5;
+	gpio_set_func(pin, AS_GPIO);
+	if (data[2] == 2) {
+		gpio_set_output_en(pin, 0);
+	} else {
+		gpio_write(pin, data[2]);
+		gpio_set_output_en(pin, 1);
+	}
+	u8 packet[PACKET_SIZE] = {OP_TEST_PIN, data[1], data[2]};
+	send_packet(packet);
+}
+
 static void send_battery_if_changed(void)
 {
 	bluetooth_set_battery_level(battery_percent());
@@ -224,6 +247,7 @@ void commands_handle(const u8 *data, int length)
 	case OP_FACE_COLOURS:     set_face_colours(data, length); break;
 	case OP_DISPLAY:          handle_display(data, length); break;
 	case OP_MOTION_SAMPLE:    reply_motion_sample(); break;
+	case OP_TEST_PIN:         set_test_pin(data, length); break;
 	default:
 		if (maintenance_handle(data, length)) {
 			break;
