@@ -22,6 +22,7 @@
 #include "weather.h"
 
 #define LIT_MS          10000
+#define CHARGING_SHOWN_US 3000000  // the bolt, after being put on the charger
 #define DRAW_EVERY_US   100000
 
 #define BACKGROUND      LCD_BLACK
@@ -70,6 +71,8 @@ static int lit;
 static u32 lit_since;
 static u32 last_draw;
 static int finding;
+static int charging_shown;
+static u32 charging_since;
 static int find_wanted;
 static int find_changed;
 static int twelve_hour;
@@ -491,6 +494,7 @@ static void light_up(void)
 
 static void show(enum screen screen)
 {
+	charging_shown = 0;
 	current = screen;
 	clear_screen();
 	draw_current(1);
@@ -513,6 +517,23 @@ static __attribute__((noinline)) void go_back_or_restart(void)
 	start_reboot();
 }
 
+// Put on the charger: a lightning bolt over the whole screen for 3 s, then
+// what was showing, lit for the rest of the usual time.
+static void show_charging(void)
+{
+	static const lcd_point_t kBolt[] = {
+		{88, 3}, {108, 3}, {90, 35}, {104, 35}, {62, 78}, {74, 44}, {58, 44},
+	};
+	charging_shown = 1;
+	charging_since = clock_time();
+	lcd_clear(BACKGROUND);
+	memset(shown, 0, sizeof shown);
+	lcd_fill_polygon(kBolt, sizeof kBolt / sizeof kBolt[0], ACCENT);
+	lit = 1;
+	lit_since = charging_since;
+	lcd_backlight(1);
+}
+
 static void handle_input(enum input_event event)
 {
 	if (event == INPUT_RESTART_HOLD) {
@@ -522,6 +543,14 @@ static void handle_input(enum input_event event)
 	if (finding) {
 		finding = 0;
 		motor_stop();
+		show(current);
+		return;
+	}
+	if (event == INPUT_CHARGER && inputs_charging()) {
+		show_charging();
+		return;
+	}
+	if (charging_shown) {
 		show(current);
 		return;
 	}
@@ -574,7 +603,7 @@ void screens_poll(void)
 	}
 	if (background_changed) {
 		background_changed = 0;
-		if (current == SCREEN_CLOCK && !finding) {
+		if (current == SCREEN_CLOCK && !finding && !charging_shown) {
 			clear_screen();
 			draw_current(1);
 		}
@@ -591,11 +620,16 @@ void screens_poll(void)
 		show(SCREEN_MESSAGE);
 	}
 
+	if (charging_shown && clock_time_exceed(charging_since, CHARGING_SHOWN_US)) {
+		charging_shown = 0;
+		clear_screen();
+		draw_current(1);
+	}
 	if (lit && !finding && clock_time_exceed(lit_since, LIT_MS * 1000)) {
 		lit = 0;
 		lcd_backlight(0);
 	}
-	if (lit && !finding && clock_time_exceed(last_draw, DRAW_EVERY_US)) {
+	if (lit && !finding && !charging_shown && clock_time_exceed(last_draw, DRAW_EVERY_US)) {
 		last_draw = clock_time();
 		draw_current(0);
 	}
@@ -612,6 +646,7 @@ static void update_find(void)
 {
 	find_changed = 0;
 	if (find_wanted) {
+		charging_shown = 0;
 		finding = 1;
 		motor_pattern(MOTOR_FIND);
 		clear_screen();

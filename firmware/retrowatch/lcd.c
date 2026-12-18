@@ -382,6 +382,47 @@ void lcd_fill_rect(int x, int y, int width, int height, u16 colour)
 	end();
 }
 
+void lcd_fill_polygon(const lcd_point_t *points, int count, u16 colour)
+{
+	if (count < 3 || count > LCD_POLYGON_MAX_POINTS) {
+		return;
+	}
+	int top = points[0].y;
+	int bottom = points[0].y;
+	for (int i = 1; i < count; ++i) {
+		if (points[i].y < top) {
+			top = points[i].y;
+		}
+		if (points[i].y > bottom) {
+			bottom = points[i].y;
+		}
+	}
+	for (int y = top; y <= bottom; ++y) {
+		// Where the outline crosses this row's centre, in doubled units to
+		// keep the half pixel.
+		int centre = 2 * y + 1;
+		int crossings[LCD_POLYGON_MAX_POINTS];
+		int found = 0;
+		for (int i = 0; i < count; ++i) {
+			const lcd_point_t *a = &points[i];
+			const lcd_point_t *b = &points[(i + 1) % count];
+			if ((2 * a->y <= centre) != (2 * b->y <= centre)) {
+				crossings[found++] = a->x + (centre - 2 * a->y) * (b->x - a->x) / (2 * (b->y - a->y));
+			}
+		}
+		for (int i = 1; i < found; ++i) {
+			for (int j = i; j > 0 && crossings[j - 1] > crossings[j]; --j) {
+				int swap = crossings[j];
+				crossings[j] = crossings[j - 1];
+				crossings[j - 1] = swap;
+			}
+		}
+		for (int i = 0; i + 1 < found; i += 2) {
+			lcd_fill_rect(crossings[i], y, crossings[i + 1] - crossings[i], 1, colour);
+		}
+	}
+}
+
 static void send_pixel(u16 pixel)
 {
 	spi_send(pixel >> 8);

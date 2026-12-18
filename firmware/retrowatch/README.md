@@ -26,7 +26,9 @@ What it does so far (version 22, kept on the watch since 2026-12-18; 11,
 - the battery level, measured as the stock firmware measures it (`battery.c`);
 - steps, from the accelerometer (an SC7A20 on I2C, `accel.c`) through our
   own step counter (`pedometer.c`), counted from midnight;
-- the button (PC7) and the touch key (PC2), and the charger input (PB2);
+- the button (PC7) and the touch key (PC2), and the charger input (PB2):
+  being put on the charger shows a lightning bolt over the whole screen
+  for 3 s (from 23);
 - the stock command channel, and the maintenance commands our images share
   (`firmware/common/maintenance.h`);
 - its own update path (below);

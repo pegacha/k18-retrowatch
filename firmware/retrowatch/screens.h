@@ -6,7 +6,8 @@
 //   info     version, restore state, update gate, link, inputs, battery
 //            and the step sensor.
 //
-// Any input lights the screen for 10 s. Holding the button 10 s goes back
+// Any input lights the screen for 10 s; being put on the charger first shows
+// a lightning bolt over the whole screen for 3 s. Holding the button 10 s goes back
 // to the previous firmware, or restarts the watch.
 #pragma once
 

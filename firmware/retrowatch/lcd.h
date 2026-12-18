@@ -57,6 +57,16 @@ void lcd_clear(u16 colour);
 
 void lcd_fill_rect(int x, int y, int width, int height, u16 colour);
 
+typedef struct {
+	s16 x;
+	s16 y;
+} lcd_point_t;
+
+// Fills a polygon of up to LCD_POLYGON_MAX_POINTS corners, convex or not:
+// each row is filled where its centre is inside the outline.
+#define LCD_POLYGON_MAX_POINTS 8
+void lcd_fill_polygon(const lcd_point_t *points, int count, u16 colour);
+
 // Draws a 1-bit picture: `colour` where a bit is set, `background` where
 // not. The bytes go column by column, each holding 8 rows with the top one
 // in bit 0, so a row of 8 takes `width` bytes (the stock firmware's fonts).
