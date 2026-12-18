@@ -36,8 +36,9 @@ enum lcd_panel {
 #define LCD_MAGENTA 0xF81F
 #define LCD_GREY    0x7BEF
 
-// Resets the panel, sets up the SPI pins and sends the init table. Blocks
-// for about 300 ms.
+// Resets the panel (a 10 ms pulse on its reset line, then a software
+// reset), sets up the SPI pins and sends the init table. Blocks for about
+// 450 ms.
 void lcd_init(enum lcd_panel panel);
 
 void lcd_backlight(int on);
@@ -48,16 +49,6 @@ void lcd_backlight(int on);
 // or all 00 means nothing answered. Needs lcd_init() first.
 #define LCD_REPORT_SIZE 15
 void lcd_read_report(u8 out[LCD_REPORT_SIZE]);
-
-// Writes 4 magenta pixels at the top left of the screen, then reads the
-// panel's memory back from there (command 2E), raw: whether pixels land.
-#define LCD_MEMORY_TEST_SIZE 16
-void lcd_memory_test(u8 out[LCD_MEMORY_TEST_SIZE]);
-
-// Holds the panel's reset line (PA0) low for 10 ms, then waits as after a
-// software reset. The stock firmware never does this; a test for a panel
-// that answers but shows nothing. Needs lcd_init() first, then again after.
-void lcd_reset_pulse(void);
 
 // Fills the panel's whole memory, beyond the visible area, so that
 // differences between panel makes in where the image starts don't leave

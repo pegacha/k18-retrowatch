@@ -76,7 +76,6 @@ static int twelve_hour;
 static int message_page;
 static int background_changed;
 static int display_setup_wanted;
-static int display_reset_wanted;
 static int updating;
 static int update_result_shown;
 static u32 update_result_since;
@@ -567,10 +566,6 @@ void screens_poll(void)
 
 	if (display_setup_wanted) {
 		display_setup_wanted = 0;
-		if (display_reset_wanted) {
-			display_reset_wanted = 0;
-			lcd_reset_pulse();
-		}
 		lcd_init(LCD_PANEL_TYPE9);
 		show(current);
 	}
@@ -638,10 +633,9 @@ void screens_set_twelve_hour(int on)
 
 // Called from the command handler: the set-up takes about 300 ms, so it
 // waits for the main loop.
-void screens_set_up_display_again(int reset_first)
+void screens_set_up_display_again(void)
 {
 	display_setup_wanted = 1;
-	display_reset_wanted = reset_first;
 }
 
 int screens_awake(void)
