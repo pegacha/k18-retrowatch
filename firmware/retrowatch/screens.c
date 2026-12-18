@@ -287,60 +287,71 @@ static void draw_message(void)
 	}
 }
 
+static void draw_info_line(int row, const char *text)
+{
+	draw_field(row, 4, INFO_TOP + row * INFO_LINE, text, row == 0 ? ACCENT : TEXT, 1);
+}
+
+// Built and drawn a line at a time: one line's buffer on the stack, not all
+// eight (the stack is short; see stack_check.h).
 static void draw_info(void)
 {
-	char lines[INFO_LINES][MAX_FIELD_TEXT + 1];
+	char line[MAX_FIELD_TEXT + 1];
 	char *end;
 
-	end = add_text(lines[0], "RETROWATCH VERSION ");
+	end = add_text(line, "RETROWATCH VERSION ");
 	add_number(end, FIRMWARE_VERSION);
+	draw_info_line(0, line);
 
 	if (restore_report->state == RESTORE_DONE) {
-		add_text(lines[1], "ON TRIAL: RESTART ENDS");
+		add_text(line, "ON TRIAL: RESTART ENDS");
 	} else if (restore_report->state == RESTORE_KEPT) {
-		add_text(lines[1], "KEPT");
+		add_text(line, "KEPT");
 	} else {
-		end = add_text(lines[1], "RESTORE FAILED, ERROR ");
+		end = add_text(line, "RESTORE FAILED, ERROR ");
 		add_number(end, restore_report->error);
 	}
+	draw_info_line(1, line);
 
 	if (update_gate_state() == GATE_PREPARING) {
-		end = add_text(lines[2], "ERASING ");
+		end = add_text(line, "ERASING ");
 		add_number(end, update_gate_sectors_done() * 100 / update_gate_sector_count());
 	} else if (update_gate_allowed()) {
-		add_text(lines[2], "UPDATES ON");
+		add_text(line, "UPDATES ON");
 	} else {
-		add_text(lines[2], power_sleeps_when_idle() ? "SLEEP ON" : "SLEEP OFF");
+		add_text(line, power_sleeps_when_idle() ? "SLEEP ON" : "SLEEP OFF");
 	}
+	draw_info_line(2, line);
 
-	end = add_text(lines[3], bluetooth_connected() ? "LINK ON" : "LINK OFF");
+	end = add_text(line, bluetooth_connected() ? "LINK ON" : "LINK OFF");
 	add_text(end, inputs_charging() ? "  CHARGER ON" : "  CHARGER OFF");
+	draw_info_line(3, line);
 
-	end = add_text(lines[4], inputs_button_down() ? "BUTTON DOWN" : "BUTTON UP");
+	end = add_text(line, inputs_button_down() ? "BUTTON DOWN" : "BUTTON UP");
 	add_text(end, inputs_touched() ? "  TOUCH YES" : "  TOUCH NO");
+	draw_info_line(4, line);
 
-	end = add_text(lines[5], "BATTERY ");
+	end = add_text(line, "BATTERY ");
 	end = add_number(end, battery_percent());
 	end = add_text(end, "% ");
 	end = add_number(end, battery_millivolts());
 	add_text(end, " MV");
+	draw_info_line(5, line);
 
-	end = add_text(lines[6], "STEPS ");
+	end = add_text(line, "STEPS ");
 	end = add_number(end, activity_steps_today());
 	add_text(end, activity_sensor_working() ? "  SENSOR OK" : "  NO SENSOR");
+	draw_info_line(6, line);
 
 	u32 up = wall_clock_uptime();
-	end = add_text(lines[7], "UP ");
+	end = add_text(line, "UP ");
 	end = add_number(end, up / 3600);
 	end = add_text(end, ":");
 	end = add_two_digits(end, up / 60 % 60);
 	end = add_text(end, ":");
 	end = add_two_digits(end, up % 60);
 	add_text(end, restore_can_go_back(restore_report) ? "  HOLD: GO BACK" : "  HOLD: RESTART");
-
-	for (int i = 0; i < INFO_LINES; ++i) {
-		draw_field(i, 4, INFO_TOP + i * INFO_LINE, lines[i], i == 0 ? ACCENT : TEXT, 1);
-	}
+	draw_info_line(7, line);
 }
 
 static void draw_find(void)
