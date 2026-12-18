@@ -3,4 +3,4 @@
 // answer its maintenance commands; the stock firmware is in the thousands.
 #pragma once
 
-#define FIRMWARE_VERSION 20
+#define FIRMWARE_VERSION 21

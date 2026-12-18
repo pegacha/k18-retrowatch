@@ -277,7 +277,11 @@ write flash, each with the callers allowed to start it.
   under 19 on trial, and under 17 after the restart back to it. 20 reads the
   panel the way the stock firmware reads its ID (command `71`), to tell a
   panel that doesn't answer (the connection) from one that answers but shows
-  nothing (its set-up).
+  nothing (its set-up). It answers: ID `33 30 25 80` (type 9), status
+  `D0 53 04 00`: set up as sent (landscape, 16-bit colour), awake, display
+  on, and still blank; setting it up again changed nothing. 21 adds a pulse
+  on the reset line, which no software restart gives (a reseated cable did),
+  and a read-back of the panel's memory.
 - **Writes must take their data from RAM.** The SDK's flash driver reads
   the data while the flash is busy taking the write command, so data that
   sits in flash comes back as garbage in mid-command (its `flash.c` says
@@ -339,7 +343,8 @@ RetroWatch's own:
 | `6C` | go back | `6C error`, then a restart 0.3 s later |
 | `6D` | prepare an update | `6D error gate erased total`: gate 0 closed, 1 open, 2 erasing, 3 failed |
 | `70` | face colours: `70 n (slot r g b) × n`, up to 4; slot 0 is the background, 1 the main colour | `70 n`; `F0 1` for a bad packet, `F0 2` for a slot the face hasn't got (then nothing changes) |
-| `71` | display (from 20): `71 00` reads the panel; `71 01` also runs the display's whole set-up again and redraws, once the reply is sent | `71` then 15 bytes: the panel ID (command `04`, 4 bytes) read at start-up, the ID now, the display status (`09`, 5 bytes), the power mode (`0A`, 2 bytes). All `FF` or all `00` means nothing answered |
+| `71` | display (from 20): `71 00` reads the panel; `71 01` also runs the display's whole set-up again and redraws, once the reply is sent; `71 02` (from 21) holds the panel's reset line low for 10 ms first | `71` then 15 bytes: the panel ID (command `04`, 4 bytes) read at start-up, the ID now, the display status (`09`, 5 bytes), the power mode (`0A`, 2 bytes). All `FF` or all `00` means nothing answered |
+| `72` | display memory (from 21): writes 4 magenta pixels at the top left, then reads the panel's memory back from there (command `2E`) | `72` then 16 bytes, raw as the panel sends them |
 
 ## Building
 

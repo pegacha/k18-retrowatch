@@ -31,7 +31,8 @@ enum opcode {
 	OP_WEATHER          = 0x1D,
 	OP_DAY_HISTORY      = 0x24,
 	OP_FACE_COLOURS     = 0x70,  // ours: the face's colours
-	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again
+	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again, 02 reset it first
+	OP_DISPLAY_MEMORY   = 0x72,  // ours: write 4 pixels, read them back
 };
 
 // OP_FACE_COLOURS: up to this many (index, r, g, b) after the count.
@@ -116,11 +117,18 @@ static void set_face_colours(const u8 *data, int length)
 // phone listens; sooner, the packet would be lost.
 static void handle_display(const u8 *data, int length)
 {
-	if (length > 1 && data[1] == 1) {
-		screens_set_up_display_again();
+	if (length > 1 && (data[1] == 1 || data[1] == 2)) {
+		screens_set_up_display_again(data[1] == 2);
 	}
 	u8 packet[PACKET_SIZE] = {OP_DISPLAY};
 	lcd_read_report(packet + 1);
+	send_packet(packet);
+}
+
+static void test_display_memory(void)
+{
+	u8 packet[PACKET_SIZE] = {OP_DISPLAY_MEMORY};
+	lcd_memory_test(packet + 1);
 	send_packet(packet);
 }
 
@@ -173,6 +181,7 @@ void commands_handle(const u8 *data, int length)
 	case OP_DAY_HISTORY:      reply_day_history(); break;
 	case OP_FACE_COLOURS:     set_face_colours(data, length); break;
 	case OP_DISPLAY:          handle_display(data, length); break;
+	case OP_DISPLAY_MEMORY:   test_display_memory(); break;
 	default:
 		if (maintenance_handle(data, length)) {
 			break;

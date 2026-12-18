@@ -49,6 +49,16 @@ void lcd_backlight(int on);
 #define LCD_REPORT_SIZE 15
 void lcd_read_report(u8 out[LCD_REPORT_SIZE]);
 
+// Writes 4 magenta pixels at the top left of the screen, then reads the
+// panel's memory back from there (command 2E), raw: whether pixels land.
+#define LCD_MEMORY_TEST_SIZE 16
+void lcd_memory_test(u8 out[LCD_MEMORY_TEST_SIZE]);
+
+// Holds the panel's reset line (PA0) low for 10 ms, then waits as after a
+// software reset. The stock firmware never does this; a test for a panel
+// that answers but shows nothing. Needs lcd_init() first, then again after.
+void lcd_reset_pulse(void);
+
 // Fills the panel's whole memory, beyond the visible area, so that
 // differences between panel makes in where the image starts don't leave
 // stale pixels.

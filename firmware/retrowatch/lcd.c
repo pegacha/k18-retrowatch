@@ -12,6 +12,7 @@
 
 #define SLEEP_OUT_WAIT_MS 120
 #define SOFT_RESET_WAIT_MS 150
+#define RESET_LOW_MS 10
 
 // Where the visible 160 x 80 starts in the panel's memory, per make. From the
 // stock firmware's tables at 0x19574 (columns) and 0x19404 (rows), set in
@@ -271,6 +272,23 @@ void lcd_read_report(u8 out[LCD_REPORT_SIZE])
 	read_from_panel(0x04, out + 4, 4);   // the ID again, now
 	read_from_panel(0x09, out + 8, 5);   // the display status
 	read_from_panel(0x0A, out + 13, 2);  // the power mode
+}
+
+void lcd_memory_test(u8 out[LCD_MEMORY_TEST_SIZE])
+{
+	lcd_fill_rect(0, 0, 4, 1, LCD_MAGENTA);
+	begin();
+	set_window(0, 0, 4, 1);  // ends with "pixels follow", and none do
+	end();
+	read_from_panel(0x2E, out, LCD_MEMORY_TEST_SIZE);
+}
+
+void lcd_reset_pulse(void)
+{
+	gpio_write(PIN_LCD_RESET, 0);
+	sleep_ms(RESET_LOW_MS);
+	gpio_write(PIN_LCD_RESET, 1);
+	sleep_ms(SOFT_RESET_WAIT_MS);
 }
 
 // ---------------------------------------------------------------------------
