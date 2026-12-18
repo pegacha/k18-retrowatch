@@ -386,6 +386,7 @@ RetroWatch's own:
 | `71` | display (from 20): `71 00` reads the panel; `71 01` also runs the display's whole set-up again (from 22 with the reset pulse) and redraws, once the reply is sent | `71` then 15 bytes: the panel ID (command `04`, 4 bytes) read at start-up, the ID now, the display status (`09`, 5 bytes), the power mode (`0A`, 2 bytes). All `FF` or all `00` means nothing answered |
 | `72` | motion (from 25): the accelerometer's latest sample, and the stack's margin | `72 x y z unused`: x, y, z signed 16-bit little-endian in milli-g; then the bytes of stack never touched since start-up, 16-bit (`stack_check.c`) |
 | `73` | a test for the touch key (from 26): `73 pin level` drives PB3 (`03`) or PB5 (`05`), the two lines the stock firmware drives high while awake and low for sleep, low (`00`) or high (`01`), or lets it float again (`02`), as RetroWatch leaves them | `73 pin level`; `F3 01` for any other pin or level |
+| `74` | a test for the touch key (from 27): `74 pull` sets PC2's pull resistor, `00` none (as RetroWatch leaves it), `01` up 1 MΩ, `02` up 10 kΩ, `03` down 100 kΩ (the stock firmware's, set before it sleeps). With a pull-up, a pin nothing drives reads high | `74 pull`; `F4 01` for anything else |
 
 ## Building
 

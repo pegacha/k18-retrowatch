@@ -5,6 +5,7 @@
 #include "activity.h"
 #include "battery.h"
 #include "bluetooth.h"
+#include "board.h"
 #include "drivers.h"
 #include "inputs.h"
 #include "lcd.h"
@@ -48,6 +49,7 @@ enum opcode {
 	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again
 	OP_MOTION_SAMPLE    = 0x72,  // ours: the accelerometer's latest sample, and the stack's margin
 	OP_TEST_PIN         = 0x73,  // ours, a test: drive PB3 or PB5, or let it float
+	OP_TEST_TOUCH_PULL  = 0x74,  // ours, a test: the touch pin's pull resistor
 };
 
 // OP_FACE_COLOURS: up to this many (index, r, g, b) after the count.
@@ -184,6 +186,21 @@ static void set_test_pin(const u8 *data, int length)
 	send_packet(packet);
 }
 
+// 74 pull, a test for the touch key: sets PC2's pull resistor, 0 none (as
+// RetroWatch leaves it), 1 up 1 MΩ, 2 up 10 kΩ, 3 down 100 kΩ (the stock
+// firmware's, set before it sleeps). With a pull-up, a pin nothing drives
+// reads high. Replies 74 pull, or F4 1 for anything else.
+static void set_touch_pull(const u8 *data, int length)
+{
+	if (length < 2 || data[1] > GPIO_PULL_DOWN_100K) {
+		maintenance_send_failure(OP_TEST_TOUCH_PULL, 1);
+		return;
+	}
+	gpio_setup_up_down_resistor(PIN_TOUCH, (GPIO_PullTypeDef)data[1]);
+	u8 packet[PACKET_SIZE] = {OP_TEST_TOUCH_PULL, data[1]};
+	send_packet(packet);
+}
+
 static void send_battery_if_changed(void)
 {
 	bluetooth_set_battery_level(battery_percent());
@@ -248,6 +265,7 @@ void commands_handle(const u8 *data, int length)
 	case OP_DISPLAY:          handle_display(data, length); break;
 	case OP_MOTION_SAMPLE:    reply_motion_sample(); break;
 	case OP_TEST_PIN:         set_test_pin(data, length); break;
+	case OP_TEST_TOUCH_PULL:  set_touch_pull(data, length); break;
 	default:
 		if (maintenance_handle(data, length)) {
 			break;
