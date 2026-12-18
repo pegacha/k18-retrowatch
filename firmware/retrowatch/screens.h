@@ -2,16 +2,20 @@
 //
 // Screens, in the order a button press steps through them:
 //   clock    the face (face.h): time, date, steps, weather, link, battery;
-//   message  the latest phone notification; touch turns the page;
+//   message  the latest phone notification; touch turns the page, and on a
+//            call a 3 s hold rejects it;
+//   music    the phone's music: touch plays or pauses, a 3 s hold skips;
+//   find     find the phone: touch rings it, touch again stops it;
 //   info     version, restore state, update gate, link, inputs, battery
 //            and the step sensor.
 //
-// Any input lights the screen for 10 s; being put on the charger first shows
-// a lightning bolt over the whole screen for 3 s. Holding the button 10 s goes back
-// to the previous firmware, or restarts the watch.
+// Any input lights the screen for 10 s, or as the app sets it; being put on the charger first shows
+// a lightning bolt over the whole screen for 3 s. Holding the button 10 s
+// goes back to the previous firmware, or restarts the watch.
 #pragma once
 
 #include "restore.h"
+#include "schedule.h"
 #include "tl_common.h"
 
 void screens_init(restore_report_t *report);
@@ -26,8 +30,16 @@ int screens_awake(void);
 // buzzing ends (schedule.h).
 void screens_alarm(int slot);
 
-// The move reminder: a buzz and its screen for 6 s, only if the screen is off.
-void screens_move_reminder(void);
+// A reminder from the schedule (move, water, breathing): a buzz and its
+// screen for 6 s. The move reminder only while the screen is off.
+void screens_reminder(enum schedule_event what);
+
+// The disconnect alert: a buzz and "PHONE LOST" for 6 s, outside do not
+// disturb.
+void screens_phone_lost(void);
+
+// How long an input lights the screen: 5 to 30 s (10 until the app says).
+void screens_set_lit_seconds(int seconds);
 
 // Raise to wake: lights the screen, as a press would.
 void screens_wake(void);

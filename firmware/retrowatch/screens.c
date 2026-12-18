@@ -5,6 +5,7 @@
 #include "activity.h"
 #include "battery.h"
 #include "bluetooth.h"
+#include "commands.h"
 #include "drivers.h"
 #include "face.h"
 #include "face_builtin.h"
@@ -22,9 +23,11 @@
 #include "wall_clock.h"
 #include "weather.h"
 
-#define LIT_MS          10000
+#define LIT_DEFAULT_MS  10000   // until the app sets the screen-on time
+#define LIT_MIN_S       5       // the stock firmware shows less as 5
+#define LIT_MAX_S       30
 #define CHARGING_SHOWN_US 3000000  // the bolt, after being put on the charger
-#define MOVE_SHOWN_US     6000000  // the move reminder
+#define REMINDER_SHOWN_US 6000000  // a reminder, or the phone lost
 #define DRAW_EVERY_US   100000
 
 #define BACKGROUND      LCD_BLACK
@@ -63,6 +66,8 @@
 enum screen {
 	SCREEN_CLOCK = 0,
 	SCREEN_MESSAGE,
+	SCREEN_MUSIC,
+	SCREEN_FIND_PHONE,
 	SCREEN_INFO,
 	SCREEN_COUNT,
 };
@@ -70,6 +75,7 @@ enum screen {
 static restore_report_t *restore_report;
 static enum screen current;
 static int lit;
+static u32 lit_ms = LIT_DEFAULT_MS;
 static u32 lit_since;
 static u32 last_draw;
 // Alerts stay until dismissed: "find my watch" until the app or an input
@@ -77,11 +83,16 @@ static u32 last_draw;
 static int finding;
 static int ringing;
 static int alarm_wanted = -1;  // the slot of an alarm due, from the main loop
-static int move_wanted;
+static enum schedule_event reminder_wanted;
+static int phone_lost_wanted;
+static int phone_ringing;      // "find my phone" started from the watch
+static enum music_key music_toggle = MUSIC_PAUSE;  // what a touch sends next
 static int wake_wanted;
 // Overlays show for a set time, then what was showing comes back: the
-// charging bolt and the move reminder.
+// charging bolt, the reminders and "phone lost".
 static int overlay_shown;
+static const char *overlay_small;  // the two lines of a text overlay
+static const char *overlay_large;
 static u32 overlay_since;
 static u32 overlay_us;
 static int find_wanted;
@@ -338,12 +349,40 @@ static void draw_find(void)
 	lcd_draw_text(centred(4, 4), (LCD_HEIGHT - 4 * LCD_CHAR_HEIGHT) / 2, "HERE", LCD_WHITE, LCD_RED, 4);
 }
 
+// The phone's music: a touch plays or pauses, a 3 s hold skips a track.
+static void draw_music(void)
+{
+	draw_field(0, 4, 4, "MUSIC", ACCENT, 2);
+	if (!bluetooth_connected()) {
+		draw_field(1, 4, 30, "NOT CONNECTED", TEXT, 2);
+		draw_field(2, 4, 54, "", TEXT, 2);
+		return;
+	}
+	draw_field(1, 4, 30, music_toggle == MUSIC_PAUSE ? "TOUCH: PAUSE" : "TOUCH: PLAY", TEXT, 2);
+	draw_field(2, 4, 54, "HOLD: NEXT", DIM, 2);
+}
+
+// Rings the phone until a second touch, or leaving the screen.
+static void draw_find_phone(void)
+{
+	draw_field(0, 4, 4, "FIND PHONE", ACCENT, 2);
+	if (!bluetooth_connected()) {
+		draw_field(1, 4, 30, "NOT CONNECTED", TEXT, 2);
+		draw_field(2, 4, 54, "", TEXT, 2);
+		return;
+	}
+	draw_field(1, 4, 30, phone_ringing ? "RINGING" : "TOUCH: RING", TEXT, 2);
+	draw_field(2, 4, 54, phone_ringing ? "TOUCH: STOP" : "", DIM, 2);
+}
+
 // Draws what changed on the current screen; everything after a clear.
 static void draw_current(int everything)
 {
 	switch (current) {
-	case SCREEN_MESSAGE: draw_message(); break;
-	case SCREEN_INFO:    draw_info(); break;
+	case SCREEN_MESSAGE:    draw_message(); break;
+	case SCREEN_MUSIC:      draw_music(); break;
+	case SCREEN_FIND_PHONE: draw_find_phone(); break;
+	case SCREEN_INFO:       draw_info(); break;
 	default:             draw_clock(everything); break;
 	}
 }
@@ -557,10 +596,18 @@ static void draw_charging(void)
 	lcd_fill_polygon(kBolt, sizeof kBolt / sizeof kBolt[0], ACCENT);
 }
 
-static void draw_move(void)
+static void draw_text_overlay(void)
 {
-	lcd_draw_text(centred(7, 2), 8, "TIME TO", TEXT, BACKGROUND, 2);
-	lcd_draw_text(centred(5, 4), 34, "MOVE!", ACCENT, BACKGROUND, 4);
+	lcd_draw_text(centred(strlen(overlay_small), 2), 8, overlay_small, TEXT, BACKGROUND, 2);
+	lcd_draw_text(centred(strlen(overlay_large), 4), 34, overlay_large, ACCENT, BACKGROUND, 4);
+}
+
+// A small line over a large one, at most 13 and 6 characters.
+static void show_text_overlay(const char *small, const char *large)
+{
+	overlay_small = small;
+	overlay_large = large;
+	show_overlay(draw_text_overlay, REMINDER_SHOWN_US);
 }
 
 // The time it rang, large, and its label (or ALARM) under it.
@@ -604,6 +651,65 @@ static int quiet_now(void)
 	return schedule_quiet(&now);
 }
 
+// The move reminder, as the stock firmware shows it, only while the screen
+// is off; the others whenever nothing more important is showing.
+static void show_reminder(enum schedule_event what)
+{
+	if (finding || ringing || (what == SCHEDULE_MOVE && lit)) {
+		return;
+	}
+	motor_pattern(MOTOR_MOVE);
+	switch (what) {
+	case SCHEDULE_MOVE:  show_text_overlay("TIME TO", "MOVE!"); break;
+	case SCHEDULE_WATER: show_text_overlay("TIME TO", "DRINK"); break;
+	default:             show_text_overlay("TAKE A", "BREATH"); break;
+	}
+}
+
+static void stop_phone_ringing(void)
+{
+	if (phone_ringing) {
+		commands_find_phone(0);
+		phone_ringing = 0;
+	}
+}
+
+static int on_a_call(void)
+{
+	const message_t *message = messages_latest();
+	return current == SCREEN_MESSAGE && message && message->type == MESSAGE_TYPE_CALL;
+}
+
+// A touch or a 3 s hold on the screens that act on the phone. Returns 1 if
+// it did something.
+static int handle_phone_keys(enum input_event event)
+{
+	if (event == INPUT_TOUCH && current == SCREEN_FIND_PHONE) {
+		if (phone_ringing) {
+			stop_phone_ringing();
+		} else {
+			phone_ringing = commands_find_phone(1);
+		}
+		return 1;
+	}
+	if (event == INPUT_TOUCH && current == SCREEN_MUSIC) {
+		if (commands_music_key(music_toggle)) {
+			music_toggle = music_toggle == MUSIC_PAUSE ? MUSIC_PLAY : MUSIC_PAUSE;
+		}
+		return 1;
+	}
+	if (event == INPUT_HOLD && current == SCREEN_MUSIC) {
+		commands_music_key(MUSIC_NEXT);
+		return 1;
+	}
+	if (event == INPUT_HOLD && on_a_call()) {
+		commands_reject_call();
+		motor_stop();
+		return 1;
+	}
+	return 0;
+}
+
 static void handle_input(enum input_event event)
 {
 	if (event == INPUT_RESTART_HOLD) {
@@ -629,8 +735,12 @@ static void handle_input(enum input_event event)
 		light_up();
 		return;
 	}
-	if (event == INPUT_PRESS) {
+	if (handle_phone_keys(event)) {
+		light_up();
+		draw_current(0);
+	} else if (event == INPUT_PRESS) {
 		message_page = 0;
+		stop_phone_ringing();
 		show((current + 1) % SCREEN_COUNT);
 	} else if (event == INPUT_TOUCH && current == SCREEN_MESSAGE) {
 		++message_page;
@@ -689,12 +799,15 @@ void screens_poll(void)
 		start_alarm(alarm_wanted);
 		alarm_wanted = -1;
 	}
-	if (move_wanted) {
-		move_wanted = 0;
-		// As the stock firmware does it: only while the screen is off.
-		if (!lit && !finding && !ringing) {
+	if (reminder_wanted != SCHEDULE_NOTHING) {
+		show_reminder(reminder_wanted);
+		reminder_wanted = SCHEDULE_NOTHING;
+	}
+	if (phone_lost_wanted) {
+		phone_lost_wanted = 0;
+		if (!finding && !ringing && !quiet_now()) {
 			motor_pattern(MOTOR_MOVE);
-			show_overlay(draw_move, MOVE_SHOWN_US);
+			show_text_overlay("PHONE", "LOST");
 		}
 	}
 	// A message while an alarm rings, or inside the do-not-disturb window,
@@ -725,7 +838,7 @@ void screens_poll(void)
 		clear_screen();
 		draw_current(1);
 	}
-	if (lit && !finding && !ringing && clock_time_exceed(lit_since, LIT_MS * 1000)) {
+	if (lit && !finding && !ringing && clock_time_exceed(lit_since, lit_ms * 1000)) {
 		lit = 0;
 		lcd_backlight(0);
 	}
@@ -781,9 +894,25 @@ void screens_alarm(int slot)
 	alarm_wanted = slot;
 }
 
-void screens_move_reminder(void)
+void screens_reminder(enum schedule_event what)
 {
-	move_wanted = 1;
+	reminder_wanted = what;
+}
+
+void screens_phone_lost(void)
+{
+	phone_lost_wanted = 1;
+}
+
+void screens_set_lit_seconds(int seconds)
+{
+	if (seconds < LIT_MIN_S) {
+		seconds = LIT_MIN_S;
+	}
+	if (seconds > LIT_MAX_S) {
+		seconds = LIT_MAX_S;
+	}
+	lit_ms = seconds * 1000;
 }
 
 void screens_wake(void)
@@ -793,8 +922,8 @@ void screens_wake(void)
 
 int screens_awake(void)
 {
-	return lit || finding || ringing || find_wanted || alarm_wanted >= 0 || move_wanted || wake_wanted
-	       || updating;
+	return lit || finding || ringing || find_wanted || alarm_wanted >= 0 || wake_wanted
+	       || reminder_wanted != SCHEDULE_NOTHING || phone_lost_wanted || updating;
 }
 
 int screens_face_has_colour(int index)

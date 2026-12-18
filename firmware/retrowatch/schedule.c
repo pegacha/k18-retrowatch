@@ -19,7 +19,16 @@ typedef struct {
 	char label[SCHEDULE_LABEL_LENGTH + 1];
 } alarm_t;
 
+// Reminders at set times of the day.
+typedef struct {
+	u8 on;
+	u8 count;
+	u16 minutes[SCHEDULE_WATER_TIMES];  // minutes since midnight
+} daily_t;
+
 static alarm_t alarms[SCHEDULE_ALARMS];
+static daily_t water;
+static daily_t breathing;
 static window_t move_window;
 static u8 move_days;
 static window_t quiet_window;
@@ -33,6 +42,8 @@ static u32 move_steps_then;
 void schedule_init(void)
 {
 	memset(alarms, 0, sizeof alarms);
+	memset(&water, 0, sizeof water);
+	memset(&breathing, 0, sizeof breathing);
 	memset(&move_window, 0, sizeof move_window);
 	memset(&quiet_window, 0, sizeof quiet_window);
 	memset(&raise_window, 0, sizeof raise_window);
@@ -155,7 +166,52 @@ void schedule_set_raise(const u8 *data, int length)
 	}
 }
 
+// After the kind byte and on/off, up to `max` times as (hour + 128, minute);
+// the first pair without the 128 ends the list.
+static void read_daily(daily_t *out, const u8 *data, int length, int max)
+{
+	out->on = data[2] != 0;
+	out->count = 0;
+	for (int i = 3; i + 1 < length && out->count < max; i += 2) {
+		int hour = data[i] - 128;
+		if (data[i] < 128 || !valid_time(hour, data[i + 1])) {
+			break;
+		}
+		out->minutes[out->count++] = hour * 60 + data[i + 1];
+	}
+}
+
+// 27 00 on, then the times. 27 01 asks for drinking records instead: none here.
+void schedule_set_water(const u8 *data, int length)
+{
+	if (length >= 3 && data[1] == 0) {
+		read_daily(&water, data, length, SCHEDULE_WATER_TIMES);
+	}
+}
+
+// 31 01 on, then the times. 31 00 asks for breathing records instead.
+void schedule_set_breathing(const u8 *data, int length)
+{
+	if (length >= 3 && data[1] == 1) {
+		read_daily(&breathing, data, length, SCHEDULE_BREATH_TIMES);
+	}
+}
+
 // ---------------------------------------------------------------------------
+
+static int daily_due(const daily_t *daily, const wall_time_t *now)
+{
+	if (!daily->on) {
+		return 0;
+	}
+	int t = minute_of_day(now);
+	for (int i = 0; i < daily->count; ++i) {
+		if (daily->minutes[i] == t) {
+			return 1;
+		}
+	}
+	return 0;
+}
 
 static int alarm_due(alarm_t *alarm, const wall_time_t *now)
 {
@@ -205,8 +261,17 @@ enum schedule_event schedule_minute(const wall_time_t *now, u32 steps_today, int
 		*slot = ringing;
 		return SCHEDULE_ALARM;
 	}
-	if (move && !schedule_quiet(now)) {
+	if (schedule_quiet(now)) {
+		return SCHEDULE_NOTHING;
+	}
+	if (move) {
 		return SCHEDULE_MOVE;
+	}
+	if (daily_due(&water, now)) {
+		return SCHEDULE_WATER;
+	}
+	if (daily_due(&breathing, now)) {
+		return SCHEDULE_BREATHE;
 	}
 	return SCHEDULE_NOTHING;
 }

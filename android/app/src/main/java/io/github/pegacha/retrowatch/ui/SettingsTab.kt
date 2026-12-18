@@ -25,6 +25,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -58,11 +59,12 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** The pages the Settings tab opens from its list. */
 private enum class SettingsPage(val title: String, @DrawableRes val icon: Int, val summary: String) {
     WATCH_FACE("Watch face", R.drawable.ic_tab_watch, "The RetroWatch face's colours"),
-    DISPLAY("Time and display", R.drawable.ic_display, "Clock format, language, raise to wake"),
+    DISPLAY("Time and display", R.drawable.ic_display, "Clock format, language, screen time, raise to wake"),
     ALARMS("Alarms", R.drawable.ic_alarms, "The watch's alarms, and Sleep as Android's"),
     REMINDERS("Reminders", R.drawable.ic_reminders, "Move, drink water, take a breath"),
     QUIET("Quiet and alerts", R.drawable.ic_notifications, "Do not disturb, phone out of reach"),
@@ -185,6 +187,23 @@ private fun SaveBar(connected: Boolean, onSave: () -> Unit, onDiscard: () -> Uni
     }
 }
 
+/** A slider that saves when it's let go, so dragging doesn't send a packet per step. */
+@Composable
+private fun ScreenOnTimeRow(seconds: Int, onChange: (Int) -> Unit) {
+    var dragged by remember(seconds) { mutableStateOf(seconds.toFloat()) }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Screen stays on")
+        Text("${dragged.roundToInt()} s")
+    }
+    Slider(
+        value = dragged,
+        onValueChange = { dragged = it },
+        onValueChangeFinished = { onChange(dragged.roundToInt()) },
+        valueRange = WatchCommands.MIN_SCREEN_ON_SECONDS.toFloat()..WatchCommands.MAX_SCREEN_ON_SECONDS.toFloat(),
+        steps = WatchCommands.MAX_SCREEN_ON_SECONDS - WatchCommands.MIN_SCREEN_ON_SECONDS - 1,
+    )
+}
+
 @Composable
 private fun DisplayPage(settings: WatchSettings, onChange: (WatchSettings) -> Unit) {
     var choosingLanguage by remember { mutableStateOf(false) }
@@ -200,6 +219,7 @@ private fun DisplayPage(settings: WatchSettings, onChange: (WatchSettings) -> Un
             Text("Language")
             Text(languageName(settings.language))
         }
+        ScreenOnTimeRow(settings.screenOnSeconds) { onChange(settings.copy(screenOnSeconds = it)) }
     }
     Section(title = "Raise to wake", icon = R.drawable.ic_try_it) {
         ScheduledSwitchRows("Light the screen when you raise your wrist", settings.raiseToWake) {

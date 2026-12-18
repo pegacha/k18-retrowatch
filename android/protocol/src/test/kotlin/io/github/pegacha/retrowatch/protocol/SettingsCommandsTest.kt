@@ -11,6 +11,13 @@ class SettingsCommandsTest {
     private val night = TimeWindow(LocalTime.of(22, 30), LocalTime.of(7, 0))
 
     @Test
+    fun screenOnTimeIsClampedToWhatTheWatchShows() {
+        assertEquals("2A 01 0F", WatchCommands.screenOnTime(15).prefixHex(3))
+        assertEquals("2A 01 05", WatchCommands.screenOnTime(2).prefixHex(3))
+        assertEquals("2A 01 1E", WatchCommands.screenOnTime(60).prefixHex(3))
+    }
+
+    @Test
     fun weekdayAlarm() {
         val alarm = Alarm(
             slot = 1,

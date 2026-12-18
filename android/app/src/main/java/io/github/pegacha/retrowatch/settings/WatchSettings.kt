@@ -21,6 +21,8 @@ data class ScheduledSwitch(val enabled: Boolean, val window: TimeWindow)
 /** Everything the app can set on the watch. Defaults follow the vendor app's. */
 data class WatchSettings(
     val twelveHourClock: Boolean = false,
+    /** How long the screen stays lit after a press or touch. */
+    val screenOnSeconds: Int = DEFAULT_SCREEN_ON_SECONDS,
     val language: WatchLanguage = phoneLanguage(),
     val raiseToWake: ScheduledSwitch = ScheduledSwitch(false, TimeWindow(LocalTime.of(8, 0), LocalTime.of(22, 0))),
     val doNotDisturb: ScheduledSwitch = ScheduledSwitch(false, TimeWindow(LocalTime.of(22, 0), LocalTime.of(7, 0))),
@@ -62,6 +64,7 @@ data class WatchSettings(
      */
     fun toPackets(retroWatch: Boolean): List<ByteArray> = buildList {
         add(WatchCommands.hourFormat(twelveHourClock))
+        add(WatchCommands.screenOnTime(screenOnSeconds))
         add(WatchCommands.language(language))
         add(WatchCommands.raiseToWake(raiseToWake.enabled, raiseToWake.window))
         add(WatchCommands.doNotDisturb(doNotDisturb.enabled, doNotDisturb.window))
@@ -82,6 +85,7 @@ data class WatchSettings(
     companion object {
         const val SLEEP_AS_ANDROID_SLOT = Alarm.SLOTS - 1
         const val AUTO_MEASURE_INTERVAL_MINUTES = 30
+        const val DEFAULT_SCREEN_ON_SECONDS = 10
 
         /** The watch language matching the phone's, or English. */
         fun phoneLanguage(): WatchLanguage {

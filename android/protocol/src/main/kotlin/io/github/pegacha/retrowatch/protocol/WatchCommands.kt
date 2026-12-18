@@ -20,6 +20,8 @@ object WatchCommands {
     private const val MAX_LABEL_BYTES = 18
     const val MAX_WATER_REMINDERS = 8
     const val MAX_BREATHING_REMINDERS = 5
+    const val MIN_SCREEN_ON_SECONDS = 5
+    const val MAX_SCREEN_ON_SECONDS = 30
 
     fun requestDeviceInfo(): ByteArray = packet(Opcode.DEVICE_INFO)
 
@@ -106,6 +108,13 @@ object WatchCommands {
         packet(Opcode.AUTO_MEASURE, 0, 0, 0, 0, enabled.toBit(), intervalMinutes)
 
     fun hourFormat(twelveHour: Boolean): ByteArray = packet(Opcode.HOUR_FORMAT, twelveHour.toBit())
+
+    /**
+     * How long the screen stays lit after an input: `2A 01 seconds`, as the stock firmware
+     * reads it (1 to 30; it shows anything under 5 as 5).
+     */
+    fun screenOnTime(seconds: Int): ByteArray =
+        packet(Opcode.SCREEN_ON_TIME, 1, seconds.coerceIn(MIN_SCREEN_ON_SECONDS, MAX_SCREEN_ON_SECONDS))
 
     fun language(language: WatchLanguage): ByteArray = packet(Opcode.LANGUAGE, language.code)
 

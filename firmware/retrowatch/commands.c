@@ -24,6 +24,8 @@ enum opcode {
 	OP_USER_INFO        = 0x02,
 	OP_CURRENT_ACTIVITY = 0x03,
 	OP_FIND_WATCH       = 0x04,
+	OP_DISCONNECT_ALERT = 0x05,
+	OP_BUTTON_EVENT     = 0x06,  // the watch to the phone: 06 01 on/off finds the phone
 	OP_MOVE_REMINDER    = 0x08,
 	OP_BATTERY          = 0x0B,
 	OP_DEVICE_INFO      = 0x0C,
@@ -34,8 +36,13 @@ enum opcode {
 	OP_RAISE_TO_WAKE    = 0x1B,
 	OP_ALARM_LABEL      = 0x1C,
 	OP_WEATHER          = 0x1D,
+	OP_REJECT_CALL      = 0x1F,  // the watch to the phone
 	OP_DO_NOT_DISTURB   = 0x21,
 	OP_DAY_HISTORY      = 0x24,
+	OP_WATER_REMINDERS  = 0x27,
+	OP_SCREEN_ON_TIME   = 0x2A,  // 2A 01 seconds sets it; 2A 00 asks, unanswered here
+	OP_BREATHING        = 0x31,
+	OP_MUSIC_KEY        = 0x33,  // the watch to the phone
 	OP_FACE_COLOURS     = 0x70,  // ours: the face's colours
 	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again
 	OP_MOTION_SAMPLE    = 0x72,  // ours: the accelerometer's latest sample
@@ -48,7 +55,12 @@ enum opcode {
 
 static u8 device_info[PACKET_SIZE];
 static int connected;
+static int disconnect_alert;   // on in the app: buzz when the phone is gone
+static int lost_since_set;
+static u32 lost_since;
 static int battery_sent = -1;  // the battery packet last sent: percent, plus 0x100 while charging
+
+#define PHONE_LOST_AFTER_MS 10000
 
 static int send_packet(const u8 *packet)
 {
@@ -190,6 +202,14 @@ void commands_handle(const u8 *data, int length)
 	case OP_ALARM_LABEL:      schedule_set_alarm_label(data, length); break;
 	case OP_RAISE_TO_WAKE:    schedule_set_raise(data, length); break;
 	case OP_DO_NOT_DISTURB:   schedule_set_quiet(data, length); break;
+	case OP_WATER_REMINDERS:  schedule_set_water(data, length); break;
+	case OP_BREATHING:        schedule_set_breathing(data, length); break;
+	case OP_DISCONNECT_ALERT: disconnect_alert = length > 1 && data[1] == 1; break;
+	case OP_SCREEN_ON_TIME:
+		if (length > 2 && data[1] == 1) {
+			screens_set_lit_seconds(data[2]);
+		}
+		break;
 	case OP_DEVICE_INFO:      send_packet(device_info); break;
 	case OP_DATA_DAYS:        reply_data_days(); break;
 	case OP_NOTIFICATION:     messages_receive(data, length); break;
@@ -212,11 +232,48 @@ void commands_handle(const u8 *data, int length)
 
 void commands_link_changed(int now_connected)
 {
+	if (connected && !now_connected) {
+		lost_since = clock_time();
+		lost_since_set = 1;
+	}
+	if (now_connected) {
+		lost_since_set = 0;
+	}
 	connected = now_connected;
 	battery_sent = -1;
 	if (!connected) {
 		maintenance_stop();
 	}
+}
+
+// The disconnect alert waits a while: the app reconnects by itself, and a
+// short drop shouldn't buzz.
+static void check_phone_lost(void)
+{
+	if (lost_since_set && clock_time_exceed(lost_since, PHONE_LOST_AFTER_MS * 1000)) {
+		lost_since_set = 0;
+		if (disconnect_alert) {
+			screens_phone_lost();
+		}
+	}
+}
+
+int commands_find_phone(int on)
+{
+	u8 packet[PACKET_SIZE] = {OP_BUTTON_EVENT, 1, on ? 1 : 0};
+	return connected && send_packet(packet);
+}
+
+int commands_music_key(enum music_key key)
+{
+	u8 packet[PACKET_SIZE] = {OP_MUSIC_KEY, key};
+	return connected && send_packet(packet);
+}
+
+int commands_reject_call(void)
+{
+	u8 packet[PACKET_SIZE] = {OP_REJECT_CALL};
+	return connected && send_packet(packet);
 }
 
 void commands_poll(void)
@@ -226,4 +283,5 @@ void commands_poll(void)
 		send_battery_if_changed();
 	}
 	maintenance_poll_reboot();
+	check_phone_lost();
 }

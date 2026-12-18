@@ -46,7 +46,19 @@ What it does so far (version 22, kept on the watch since 2026-12-18; 11,
   - **raise to wake** (`raise.c`), in its window: the screen faces
     sideways for half a second (the arm down), then turns to face up or
     down within 1.5 s and stays 0.2 s. Lying on a table never counts. Not
-    yet tried on a wrist: `72` reports the accelerometer to tune it.
+    yet tried on a wrist: `72` reports the accelerometer to tune it;
+  - **drink-water and breathing reminders**, at the app's times: two
+    lines of text for 6 s and three buzzes;
+- from 24, the phone from the watch, with the stock packets the app
+  already reads:
+  - a **music** screen: touch plays or pauses (`33 01`, then `33 00`), a
+    3 s hold skips a track (`33 03`);
+  - a **find phone** screen: touch rings the phone (`06 01 01`), touch
+    again or leaving the screen stops it (`06 01 00`);
+  - on an incoming call, a 3 s hold rejects it (`1F`);
+  - the **disconnect alert**, when on in the app: "PHONE LOST" and three
+    buzzes once the phone has been gone 10 s, outside do not disturb;
+  - the **screen-on time** from the app, 5 to 30 s (`2A 01 seconds`).
 
 What it keeps in RAM only, so a restart loses it: today's steps, the
 weather, the face's colours, messages, alarms and the other schedules. The
@@ -348,7 +360,10 @@ calories and sleep stay 0), `04` find the watch, `0C` device info, `0F` data
 days (none), `12` notification, `15` hour format, `1D` weather (the "now"
 packet: temperature and icon), `24` day history (empty); from 24 `08` move
 reminder, `0D` alarm, `1B` raise to wake, `1C` alarm label, `21` do not
-disturb (no reply to any of them, as on the stock firmware). Other stock
+disturb, `05` disconnect alert, `27` water reminders, `2A` screen-on time,
+`31` breathing reminders (no reply to any of them, as on the stock
+firmware). It sends `06 01` (find phone), `1F` (reject call) and `33`
+(music keys) to the phone. Other stock
 commands are ignored. Like the stock firmware it sends `0B percent
 charging` on its own: once the phone has switched on the reply channel's
 notifications after connecting, and whenever either changes. The standard

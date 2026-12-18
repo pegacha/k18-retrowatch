@@ -25,6 +25,7 @@ enum class Opcode(val code: Int) {
     DO_NOT_DISTURB(0x21),
     DAY_HISTORY(0x24),
     WATER_REMINDERS(0x27),
+    SCREEN_ON_TIME(0x2A),
     DEVICE_NAME(0x2C),
     BREATHING_REMINDERS(0x31),
     HEART_RATE_ALARM(0x32),

@@ -28,6 +28,7 @@ class WatchSettingsStore(context: Context) {
 
     private fun toJson(settings: WatchSettings) = JSONObject().apply {
         put("twelveHourClock", settings.twelveHourClock)
+        put("screenOnSeconds", settings.screenOnSeconds)
         put("language", settings.language.name)
         put("raiseToWake", settings.raiseToWake.toJson())
         put("doNotDisturb", settings.doNotDisturb.toJson())
@@ -92,6 +93,7 @@ class WatchSettingsStore(context: Context) {
             autoMeasure = json.optBoolean("autoMeasure", defaults.autoMeasure),
             faceColour = json.optInt("faceColour", defaults.faceColour),
             faceBackground = json.optInt("faceBackground", defaults.faceBackground),
+            screenOnSeconds = json.optInt("screenOnSeconds", defaults.screenOnSeconds),
             profile = UserProfile(
                 age = profile.getInt("age"),
                 isMale = profile.getBoolean("isMale"),

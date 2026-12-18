@@ -60,10 +60,11 @@ static void check_schedule(void)
 	wall_time_t now;
 	wall_clock_split(wall_clock_seconds(), &now);
 	int slot = -1;
-	switch (schedule_minute(&now, activity_steps_today(), &slot)) {
-	case SCHEDULE_ALARM: screens_alarm(slot); break;
-	case SCHEDULE_MOVE:  screens_move_reminder(); break;
-	default:             break;
+	enum schedule_event event = schedule_minute(&now, activity_steps_today(), &slot);
+	switch (event) {
+	case SCHEDULE_ALARM:   screens_alarm(slot); break;
+	case SCHEDULE_NOTHING: break;
+	default:               screens_reminder(event); break;
 	}
 }
 

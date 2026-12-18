@@ -1,7 +1,8 @@
 // What the app schedules on the watch, as the stock commands set it: the
-// five alarms (0D, labels in 1C), the move reminder (08), do not disturb
-// (21) and the raise-to-wake window (1B). Kept in RAM only: the app sends
-// all of it again after every connection.
+// five alarms (0D, labels in 1C), the move reminder (08), the drink-water
+// (27) and breathing (31) reminders, do not disturb (21) and the
+// raise-to-wake window (1B). Kept in RAM only: the app sends all of it
+// again after every connection.
 //
 // No hardware here: the main loop passes the time and today's steps in, so
 // the host tests (test/test_schedule.c) can drive it.
@@ -18,10 +19,15 @@
 #define MOVE_INTERVAL_MIN 60
 #define MOVE_MIN_STEPS    50
 
+#define SCHEDULE_WATER_TIMES  8
+#define SCHEDULE_BREATH_TIMES 5
+
 enum schedule_event {
 	SCHEDULE_NOTHING = 0,
 	SCHEDULE_ALARM,
 	SCHEDULE_MOVE,
+	SCHEDULE_WATER,
+	SCHEDULE_BREATHE,
 };
 
 void schedule_init(void);
@@ -32,9 +38,13 @@ void schedule_set_alarm_label(const u8 *data, int length);  // 1C
 void schedule_set_move(const u8 *data, int length);         // 08
 void schedule_set_quiet(const u8 *data, int length);        // 21
 void schedule_set_raise(const u8 *data, int length);        // 1B
+void schedule_set_water(const u8 *data, int length);        // 27
+void schedule_set_breathing(const u8 *data, int length);    // 31
 
-// Call once at the start of every minute. Returns what's due now; for an
-// alarm, *slot says which. An alarm set to ring once is switched off.
+// Call once at the start of every minute. Returns what's due now, the
+// first of: an alarm (*slot says which; one set to ring once is switched
+// off), the move reminder, drinking water, breathing. Do not disturb holds
+// back the reminders but not alarms.
 enum schedule_event schedule_minute(const wall_time_t *now, u32 steps_today, int *slot);
 
 // The alarm's label, "" if it has none.

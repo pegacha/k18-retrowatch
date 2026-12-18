@@ -155,12 +155,52 @@ static void test_windows(void)
 	check(schedule_raise_allowed(&noon), "raise: a bad minute leaves the window as it was");
 }
 
+// As WatchCommands.waterReminders() and breathingReminders() build them.
+static void set_daily(u8 opcode, u8 kind, int on, const int *hhmm, int count)
+{
+	u8 p[20] = {opcode, kind, (u8)on};
+	for (int i = 0; i < count; ++i) {
+		p[3 + 2 * i] = (u8)(hhmm[i] / 100 + 128);
+		p[4 + 2 * i] = (u8)(hhmm[i] % 100);
+	}
+	if (opcode == 0x27) {
+		schedule_set_water(p, sizeof p);
+	} else {
+		schedule_set_breathing(p, sizeof p);
+	}
+}
+
+static void test_daily(void)
+{
+	int slot;
+	schedule_init();
+	const int water_times[] = {900, 1130, 1500};
+	set_daily(0x27, 0, 1, water_times, 3);
+	check(minute(2, 11, 30, 0, &slot) == SCHEDULE_WATER, "water: at one of its times");
+	check(minute(2, 11, 31, 0, &slot) == SCHEDULE_NOTHING, "water: not the minute after");
+	u8 ask[20] = {0x27, 1};
+	schedule_set_water(ask, sizeof ask);
+	check(minute(2, 15, 0, 0, &slot) == SCHEDULE_WATER, "water: a records request (27 01) changes nothing");
+
+	const int breath_times[] = {1500};
+	set_daily(0x31, 1, 1, breath_times, 1);
+	check(minute(2, 15, 0, 0, &slot) == SCHEDULE_WATER, "water before breathing in the same minute");
+	set_daily(0x27, 0, 0, water_times, 3);
+	check(minute(2, 15, 0, 0, &slot) == SCHEDULE_BREATHE, "breathing: once water is off");
+
+	set_window(0x21, 1, 14, 0, 16, 0);
+	check(minute(2, 15, 0, 0, &slot) == SCHEDULE_NOTHING, "reminders: held back by do not disturb");
+	set_alarm(0, 1, 15, 0, "xxxxxxx", 0);
+	check(minute(2, 15, 0, 0, &slot) == SCHEDULE_ALARM, "alarms: ring through do not disturb");
+}
+
 int main(void)
 {
 	test_alarms();
 	test_labels();
 	test_move();
 	test_windows();
+	test_daily();
 	if (failures) {
 		printf("test_schedule: %d failed\n", failures);
 		return 1;
