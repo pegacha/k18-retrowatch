@@ -14,6 +14,7 @@
 #include "commands.h"
 #include "drivers.h"
 #include "factory_data.h"
+#include "heart.h"
 #include "inputs.h"
 #include "motor.h"
 #include "power.h"
@@ -115,6 +116,7 @@ int main(void)
 	power_init(&restore_report);
 	battery_init();
 	activity_init();
+	heart_init();
 	watchdog_feed();
 	irq_enable();
 

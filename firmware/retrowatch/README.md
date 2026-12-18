@@ -71,6 +71,7 @@ connects.
 | `main.c` | start-up and the main loop |
 | `screens.c` | what's shown: the face, messages, the info screen, alarms and reminders; the inputs |
 | `schedule.c`, `raise.c` | alarms, the move reminder, do not disturb, raise to wake |
+| `heart.c`, `i2c_bus.c` | the heart-rate sensor, driven the stock way; the I2C bus it shares with the accelerometer |
 | `face.c` | checks and draws a face file; `face_builtin.c` is the built-in one, generated |
 | `lcd.c` | the display: init tables, rectangles, 1-bit and RGB332 pictures, text |
 | `commands.c` | the phone's commands |
@@ -387,6 +388,9 @@ RetroWatch's own:
 | `72` | motion (from 25): the accelerometer's latest sample, and the stack's margin | `72 x y z unused`: x, y, z signed 16-bit little-endian in milli-g; then the bytes of stack never touched since start-up, 16-bit (`stack_check.c`) |
 | `73` | a test for the touch key (from 26): `73 pin level` drives PB3 (`03`) or PB5 (`05`), the two lines the stock firmware drives high while awake and low for sleep, low (`00`) or high (`01`), or lets it float again (`02`), as RetroWatch leaves them | `73 pin level`; `F3 01` for any other pin or level |
 | `74` | a test for the touch key (from 27): `74 pull` sets PC2's pull resistor, `00` none (as RetroWatch leaves it), `01` up 1 MΩ, `02` up 10 kΩ, `03` down 100 kΩ (the stock firmware's, set before it sleeps). With a pull-up, a pin nothing drives reads high | `74 pull`; `F4 01` for anything else |
+| `75` | the heart-rate sensor (from 28), a test: `75 reg value` writes one of its registers | `75 reg value`; `F5 01` if it didn't answer |
+| `76` | the heart-rate sensor, a test: `76 reg count` reads 1 to 16 registers from `reg` on | `76 reg count` then the bytes; `F6 01` |
+| `77` | the heart-rate sensor, a test: `77 01` starts it the stock way (`heart.c`) and streams its raw samples; `77 00` stops it | `77 present running`; then, while on, `78 n` and n samples of 3 bytes (high, low, the sensor's tag), n up to 6 |
 
 ## Building
 

@@ -59,6 +59,7 @@ int maintenance_busy(void) { return maintenance; }
 int screens_awake(void) { return screen; }
 int motor_running(void) { return motor; }
 int inputs_settling(void) { return settling; }
+int heart_running(void) { return 0; }
 u32 activity_next_read(void) { return now + 400 * TICKS_PER_MS; }
 
 // ---------------------------------------------------------------------------

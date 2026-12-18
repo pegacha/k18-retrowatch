@@ -7,6 +7,7 @@
 #include "bluetooth.h"
 #include "board.h"
 #include "drivers.h"
+#include "heart.h"
 #include "inputs.h"
 #include "lcd.h"
 #include "maintenance.h"
@@ -50,6 +51,10 @@ enum opcode {
 	OP_MOTION_SAMPLE    = 0x72,  // ours: the accelerometer's latest sample, and the stack's margin
 	OP_TEST_PIN         = 0x73,  // ours, a test: drive PB3 or PB5, or let it float
 	OP_TEST_TOUCH_PULL  = 0x74,  // ours, a test: the touch pin's pull resistor
+	OP_HEART_WRITE      = 0x75,  // ours, a test: write a heart-rate sensor register
+	OP_HEART_READ       = 0x76,  // ours, a test: read heart-rate sensor registers
+	OP_HEART_STREAM     = 0x77,  // ours, a test: raw heart-rate samples on (01) or off (00)
+	OP_HEART_SAMPLES    = 0x78,  // ours: the samples, while 77 has them on
 };
 
 // OP_FACE_COLOURS: up to this many (index, r, g, b) after the count.
@@ -59,6 +64,7 @@ enum opcode {
 
 static u8 device_info[PACKET_SIZE];
 static int connected;
+static int streaming_heart;    // 77 01: raw samples go to the phone
 static int disconnect_alert;   // on in the app: buzz when the phone is gone
 static int lost_since_set;
 static u32 lost_since;
@@ -201,6 +207,57 @@ static void set_touch_pull(const u8 *data, int length)
 	send_packet(packet);
 }
 
+// 75 reg value: replies 75 reg value, or F5 1 if the sensor didn't take it.
+static void write_heart_register(const u8 *data, int length)
+{
+	if (length < 3 || !heart_write_register(data[1], data[2])) {
+		maintenance_send_failure(OP_HEART_WRITE, 1);
+		return;
+	}
+	u8 packet[PACKET_SIZE] = {OP_HEART_WRITE, data[1], data[2]};
+	send_packet(packet);
+}
+
+// 76 reg count: replies 76 reg count, then that many registers from reg on
+// (count 1 to 16), or F6 1.
+static void read_heart_registers(const u8 *data, int length)
+{
+	u8 packet[PACKET_SIZE] = {OP_HEART_READ};
+	int count = length > 2 ? data[2] : 0;
+	if (count < 1 || count > PACKET_SIZE - 3 || !heart_read_registers(data[1], packet + 3, count)) {
+		maintenance_send_failure(OP_HEART_READ, 1);
+		return;
+	}
+	packet[1] = data[1];
+	packet[2] = count;
+	send_packet(packet);
+}
+
+// 77 01 starts the sensor and sends its raw samples (78); 77 00 stops it.
+// Replies 77, then 1 if the sensor answered at start-up, 1 if it runs.
+static void set_heart_stream(const u8 *data, int length)
+{
+	streaming_heart = length > 1 && data[1] == 1;
+	if (streaming_heart) {
+		heart_start();
+	} else {
+		heart_stop();
+	}
+	u8 packet[PACKET_SIZE] = {OP_HEART_STREAM, heart_present(), heart_running()};
+	send_packet(packet);
+}
+
+// 78 n, then n samples of 3 bytes (high, low, the sensor's tag), n up to 6.
+static void send_heart_samples(void)
+{
+	u8 packet[PACKET_SIZE] = {OP_HEART_SAMPLES};
+	int count = heart_read(packet + 2, (PACKET_SIZE - 2) / HEART_SAMPLE_SIZE);
+	if (count > 0) {
+		packet[1] = count;
+		send_packet(packet);
+	}
+}
+
 static void send_battery_if_changed(void)
 {
 	bluetooth_set_battery_level(battery_percent());
@@ -266,6 +323,9 @@ void commands_handle(const u8 *data, int length)
 	case OP_MOTION_SAMPLE:    reply_motion_sample(); break;
 	case OP_TEST_PIN:         set_test_pin(data, length); break;
 	case OP_TEST_TOUCH_PULL:  set_touch_pull(data, length); break;
+	case OP_HEART_WRITE:      write_heart_register(data, length); break;
+	case OP_HEART_READ:       read_heart_registers(data, length); break;
+	case OP_HEART_STREAM:     set_heart_stream(data, length); break;
 	default:
 		if (maintenance_handle(data, length)) {
 			break;
@@ -290,6 +350,10 @@ void commands_link_changed(int now_connected)
 	battery_sent = -1;
 	if (!connected) {
 		maintenance_stop();
+		if (streaming_heart) {
+			streaming_heart = 0;
+			heart_stop();
+		}
 	}
 }
 
@@ -328,6 +392,9 @@ void commands_poll(void)
 	if (connected) {
 		maintenance_poll();
 		send_battery_if_changed();
+		if (streaming_heart) {
+			send_heart_samples();
+		}
 	}
 	maintenance_poll_reboot();
 	check_phone_lost();

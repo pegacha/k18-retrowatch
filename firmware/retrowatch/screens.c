@@ -60,7 +60,7 @@
 // The app's notification type for a phone call (NotificationType.CALL).
 #define MESSAGE_TYPE_CALL 1
 
-#define MAX_FIELDS      12
+#define MAX_FIELDS      8   // the info screen's lines, the most any screen uses
 #define MAX_FIELD_TEXT  27
 
 enum screen {

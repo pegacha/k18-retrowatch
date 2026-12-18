@@ -5,6 +5,7 @@
 #include "activity.h"
 #include "board.h"
 #include "drivers.h"
+#include "heart.h"
 #include "inputs.h"
 #include "maintenance.h"
 #include "motor.h"
@@ -41,7 +42,8 @@ static int busy(void)
 	if (gate == GATE_PREPARING || gate == GATE_OPEN) {
 		return 1;
 	}
-	return maintenance_busy() || screens_awake() || motor_running() || inputs_settling();
+	// The heart-rate sensor's samples are read as they come.
+	return maintenance_busy() || screens_awake() || motor_running() || inputs_settling() || heart_running();
 }
 
 // The button is the SWS pin too: it keeps its SWS function, so only its wake
