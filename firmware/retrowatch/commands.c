@@ -46,6 +46,7 @@ enum opcode {
 	OP_SCREEN_ON_TIME   = 0x2A,  // 2A 01 seconds sets it; 2A 00 asks, unanswered here
 	OP_BREATHING        = 0x31,
 	OP_MUSIC_KEY        = 0x33,  // the watch to the phone
+	OP_LIVE_READINGS    = 0x38,
 	OP_FACE_COLOURS     = 0x70,  // ours: the face's colours
 	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again
 	OP_MOTION_SAMPLE    = 0x72,  // ours: the accelerometer's latest sample, and the stack's margin
@@ -65,6 +66,9 @@ enum opcode {
 static u8 device_info[PACKET_SIZE];
 static int connected;
 static int streaming_heart;    // 77 01: raw samples go to the phone
+static int live_readings;      // 38 01: the heart rate goes to the phone every few seconds
+static u8 live_interval_s;
+static u32 live_sent_at;
 static int disconnect_alert;   // on in the app: buzz when the phone is gone
 static int lost_since_set;
 static u32 lost_since;
@@ -247,6 +251,34 @@ static void set_heart_stream(const u8 *data, int length)
 	send_packet(packet);
 }
 
+// 38 01 seconds starts a measurement and reports it every `seconds`, as the
+// stock firmware does: 38 01 seconds, then the heart rate, blood pressure
+// (2) and SpO2. Only the heart rate is measured here; the rest stays 0, and
+// so does the heart rate until a measurement found one. 38 00 stops the
+// reports and replies 38 00.
+static void set_live_readings(const u8 *data, int length)
+{
+	live_readings = length > 1 && data[1] == 1;
+	if (live_readings) {
+		live_interval_s = length > 2 && data[2] > 0 ? data[2] : 1;
+		live_sent_at = clock_time();
+		heart_measure_start();
+		return;
+	}
+	u8 packet[PACKET_SIZE] = {OP_LIVE_READINGS, 0};
+	send_packet(packet);
+}
+
+static void send_live_reading(void)
+{
+	if (!clock_time_exceed(live_sent_at, live_interval_s * 1000000u)) {
+		return;
+	}
+	live_sent_at = clock_time();
+	u8 packet[PACKET_SIZE] = {OP_LIVE_READINGS, 1, live_interval_s, heart_last_bpm()};
+	send_packet(packet);
+}
+
 // 78 n, then n samples of 3 bytes (high, low, the sensor's tag), n up to 6.
 static void send_heart_samples(void)
 {
@@ -326,6 +358,7 @@ void commands_handle(const u8 *data, int length)
 	case OP_HEART_WRITE:      write_heart_register(data, length); break;
 	case OP_HEART_READ:       read_heart_registers(data, length); break;
 	case OP_HEART_STREAM:     set_heart_stream(data, length); break;
+	case OP_LIVE_READINGS:    set_live_readings(data, length); break;
 	default:
 		if (maintenance_handle(data, length)) {
 			break;
@@ -350,6 +383,7 @@ void commands_link_changed(int now_connected)
 	battery_sent = -1;
 	if (!connected) {
 		maintenance_stop();
+		live_readings = 0;
 		if (streaming_heart) {
 			streaming_heart = 0;
 			heart_stop();
@@ -394,6 +428,9 @@ void commands_poll(void)
 		send_battery_if_changed();
 		if (streaming_heart) {
 			send_heart_samples();
+		}
+		if (live_readings) {
+			send_live_reading();
 		}
 	}
 	maintenance_poll_reboot();

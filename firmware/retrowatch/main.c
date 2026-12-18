@@ -128,6 +128,7 @@ int main(void)
 		activity_poll();
 		check_schedule();
 		check_raise();
+		heart_poll();
 		motor_poll();
 		commands_poll();
 		update_gate_poll();

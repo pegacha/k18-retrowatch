@@ -9,6 +9,7 @@
 #include "drivers.h"
 #include "face.h"
 #include "face_builtin.h"
+#include "heart.h"
 #include "inputs.h"
 #include "lcd.h"
 #include "messages.h"
@@ -65,6 +66,7 @@
 
 enum screen {
 	SCREEN_CLOCK = 0,
+	SCREEN_HEART,
 	SCREEN_MESSAGE,
 	SCREEN_MUSIC,
 	SCREEN_FIND_PHONE,
@@ -360,6 +362,31 @@ static void draw_find(void)
 	lcd_draw_text(centred(4, 4), (LCD_HEIGHT - 4 * LCD_CHAR_HEIGHT) / 2, "HERE", LCD_WHITE, LCD_RED, 4);
 }
 
+// Heart rate: arriving here starts a measurement (heart.h), lit until it's
+// done; then its result, or NO READING.
+static void draw_heart(void)
+{
+	char text[MAX_FIELD_TEXT + 1];
+	draw_field(0, 4, 4, "HEART RATE", ACCENT, 2);
+	if (heart_measuring()) {
+		char *end = add_text(text, "MEASURING ");
+		add_number(end, heart_measure_seconds_left());
+		draw_field(1, 4, 30, text, TEXT, 2);
+		draw_field(2, 4, 54, "KEEP STILL", DIM, 2);
+		return;
+	}
+	int bpm = heart_last_bpm();
+	if (bpm == 0) {
+		draw_field(1, 4, 30, heart_present() ? "NO READING" : "NO SENSOR", TEXT, 2);
+		draw_field(2, 4, 54, "", DIM, 2);
+		return;
+	}
+	char *end = add_number(text, bpm);
+	add_text(end, " BPM");
+	draw_field(1, 4, 30, text, TEXT, 3);
+	draw_field(2, 4, 60, "", DIM, 2);
+}
+
 // The phone's music: a touch plays or pauses, a 3 s hold skips a track.
 static void draw_music(void)
 {
@@ -390,6 +417,7 @@ static void draw_find_phone(void)
 static void draw_current(int everything)
 {
 	switch (current) {
+	case SCREEN_HEART:      draw_heart(); break;
 	case SCREEN_MESSAGE:    draw_message(); break;
 	case SCREEN_MUSIC:      draw_music(); break;
 	case SCREEN_FIND_PHONE: draw_find_phone(); break;
@@ -752,6 +780,9 @@ static void handle_input(enum input_event event)
 	} else if (event == INPUT_PRESS) {
 		message_page = 0;
 		stop_phone_ringing();
+		if (current + 1 == SCREEN_HEART) {
+			heart_measure_start();
+		}
 		show((current + 1) % SCREEN_COUNT);
 	} else if (event == INPUT_TOUCH && current == SCREEN_MESSAGE) {
 		++message_page;
@@ -848,6 +879,10 @@ void screens_poll(void)
 		lcd_backlight(0);
 		clear_screen();
 		draw_current(1);
+	}
+	// The heart rate screen stays lit while it measures.
+	if (current == SCREEN_HEART && heart_measuring()) {
+		lit_since = clock_time();
 	}
 	if (lit && !finding && !ringing && clock_time_exceed(lit_since, lit_ms * 1000)) {
 		lit = 0;

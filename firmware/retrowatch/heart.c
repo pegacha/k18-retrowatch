@@ -2,6 +2,8 @@
 
 #include "heart.h"
 
+#include "drivers.h"
+#include "heart_rate.h"
 #include "i2c_bus.h"
 
 #define CHIP_ID       0x73
@@ -15,8 +17,13 @@
 #define START_MEASURING 0x13
 #define MAX_COUNT       100
 
+#define READ_AT_ONCE 15   // samples a pass, as the stock firmware reads them
+
 static int present;
 static int running;
+static int measuring;
+static u32 measure_started;
+static int last_bpm;
 
 // The stock probe (0x17E18), in order; registers 00-03 must read back.
 static const u8 kProbe[][2] = {
@@ -28,13 +35,15 @@ static const u8 kProbeReadBack[] = {START_MEASURING, 0xF0, 0x00, 0x03};
 
 // The stock measuring set-up (0x17BC6), in order. Where it uses values its
 // calibration found, these are the values it starts from: 01 as the probe
-// sets it; 07 its LED drive 0x43 plus the 3 its start-up adds; 08-0A that
-// value's low 6 bits; 0B-0E the start-up's -800 and -400 (0x1766C).
+// sets it; 08-0A the low 6 bits of its LED drive 0x46; 0B-0E the
+// start-up's -800 and -400 (0x1766C). Three differ, as tried on the wrist
+// (2026-12-18): the LED (07) at full drive, the sample period (05 06) its
+// calibration's 01D8, and the FIFO (3A) on, so no sample is lost.
 static const u8 kStart[][2] = {
-	{0x00, 0x00}, {0x01, 0xF0}, {0x03, 0x03}, {0x07, 0x46}, {0x08, 0x06},
-	{0x09, 0x06}, {0x0A, 0x06}, {0x05, 0x04}, {0x06, 0xD0}, {0x16, 0x0F},
+	{0x00, 0x00}, {0x01, 0xF0}, {0x03, 0x03}, {0x07, 0x7F}, {0x08, 0x06},
+	{0x09, 0x06}, {0x0A, 0x06}, {0x05, 0x01}, {0x06, 0xD8}, {0x16, 0x0F},
 	{0x0B, 0xFC}, {0x0C, 0xE0}, {0x0D, 0xFE}, {0x0E, 0x70}, {0x1A, 0x02},
-	{0x32, 0x00}, {0x3A, 0x00}, {0x00, START_MEASURING},
+	{0x32, 0x00}, {0x3A, 0x01}, {0x00, START_MEASURING},
 };
 
 // The stock stop (0x17CD4).
@@ -80,6 +89,7 @@ void heart_start(void)
 void heart_stop(void)
 {
 	running = 0;
+	measuring = 0;
 	write_all(kStop, sizeof kStop / sizeof kStop[0]);
 }
 
@@ -117,6 +127,56 @@ int heart_read(u8 *out, int max)
 		++taken;
 	}
 	return taken;
+}
+
+void heart_measure_start(void)
+{
+	if (!present || measuring) {
+		return;
+	}
+	heart_rate_start();
+	last_bpm = 0;
+	heart_start();
+	measuring = running;
+	measure_started = clock_time();
+}
+
+int heart_measuring(void)
+{
+	return measuring;
+}
+
+int heart_measure_seconds_left(void)
+{
+	if (!measuring) {
+		return 0;
+	}
+	u32 elapsed_ms = (clock_time() - measure_started) / (1000 * sys_tick_per_us);
+	return elapsed_ms >= HEART_MEASURE_MS ? 0 : (HEART_MEASURE_MS - elapsed_ms + 999) / 1000;
+}
+
+int heart_last_bpm(void)
+{
+	return last_bpm;
+}
+
+void heart_poll(void)
+{
+	if (!measuring) {
+		return;
+	}
+	u8 samples[READ_AT_ONCE * HEART_SAMPLE_SIZE];
+	int count = heart_read(samples, READ_AT_ONCE);
+	for (int i = 0; i < count; ++i) {
+		const u8 *s = samples + i * HEART_SAMPLE_SIZE;
+		heart_rate_add((s16)(s[0] << 8 | s[1]));
+	}
+	if (clock_time_exceed(measure_started, HEART_MEASURE_MS * 1000)) {
+		u32 elapsed_ms = (clock_time() - measure_started) / (1000 * sys_tick_per_us);
+		last_bpm = heart_rate_bpm(elapsed_ms);
+		measuring = 0;
+		heart_stop();
+	}
 }
 
 int heart_write_register(u8 reg, u8 value)

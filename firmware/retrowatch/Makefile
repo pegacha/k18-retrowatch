@@ -23,7 +23,7 @@ CP   = $(TC32_HOME)/bin/tc32-elf-objcopy
 SIZE = $(TC32_HOME)/bin/tc32-elf-size
 
 SRC = main.c accel.c activity.c battery.c bluetooth.c commands.c face.c face_builtin.c font.c \
-	heart.c i2c_bus.c inputs.c lcd.c messages.c motor.c pedometer.c power.c raise.c schedule.c screens.c stack_check.c wall_clock.c weather.c
+	heart.c heart_rate.c i2c_bus.c inputs.c lcd.c messages.c motor.c pedometer.c power.c raise.c schedule.c screens.c stack_check.c wall_clock.c weather.c
 COMMON_SRC = restore.c update_gate.c update_progress.c maintenance.c factory_data.c
 SDK_SRC = \
 	drivers/5316/gpio.c drivers/5316/analog.c drivers/5316/clock.c \
@@ -75,6 +75,8 @@ test:
 	$(BUILD_DIR)/test_schedule
 	$(HOST_CC) -o $(BUILD_DIR)/test_raise test/test_raise.c raise.c
 	$(BUILD_DIR)/test_raise
+	$(HOST_CC) -o $(BUILD_DIR)/test_heart_rate test/test_heart_rate.c heart_rate.c -lm
+	$(BUILD_DIR)/test_heart_rate
 
 $(BUILD_DIR)/$(TARGET).bin: $(BUILD_DIR)/$(TARGET).elf
 	$(CP) -O binary $< $@

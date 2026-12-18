@@ -33,7 +33,7 @@ All numbers are little-endian.
 | 0 | 4 | `RWFC` |
 | 4 | 1 | format version, 1 |
 | 5 | 1 | asset count, 1–32 |
-| 6 | 1 | element count, 1–64 |
+| 6 | 1 | element count, 1–64 (RetroWatch on the KW18 takes up to 32) |
 | 7 | 1 | colour count, 2–8 |
 | 8 | 4 | file size in bytes, at most 32 KB |
 | 12 | 4 | CRC-32 (as zlib) of the whole file with these 4 bytes as zero |

@@ -2,6 +2,7 @@
 //
 // Screens, in the order a button press steps through them:
 //   clock    the face (face.h): time, date, steps, weather, link, battery;
+//   heart    a heart rate measurement, started by arriving here (heart.h);
 //   message  the latest phone notification; touch turns the page, and on a
 //            call a 3 s hold rejects it;
 //   music    the phone's music: touch plays or pauses, a 3 s hold skips;

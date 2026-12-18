@@ -5,7 +5,9 @@
 
 #include "tl_common.h"
 
-#define FACE_MAX_ELEMENTS 64
+// The format allows 64 (firmware/faces/README.md); the watch keeps room for
+// 32, its RAM being short (the built-in face has 16). More is refused.
+#define FACE_MAX_ELEMENTS 32
 #define FACE_MAX_COLOURS  8
 
 enum face_error {

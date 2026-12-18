@@ -30,9 +30,10 @@ data class MeasurementState(
 )
 
 /**
- * Has the watch take a reading now. The KW18 ignores the vendor app's measure command, so this
- * shortens its automatic measuring to every minute and asks it to report its latest values
- * every few seconds. Those are the old ones until the watch has measured.
+ * Has the watch take a reading now. The KW18's stock firmware ignores the vendor app's measure
+ * command, so this shortens its automatic measuring to every minute and asks it to report its
+ * latest values every few seconds. Those are the old ones until the watch has measured.
+ * RetroWatch measures as soon as it's asked (its heart rate only) and reports 0 until it has one.
  */
 class LiveMeasurement(
     private val watchManager: WatchManager,
@@ -93,6 +94,11 @@ class LiveMeasurement(
 
     private fun onReading(reading: WatchReply.Measurement) {
         if (!_state.value.running || reading.heartRate == 0) return
+        if (watchManager.status.value.runningRetroWatch) {
+            // RetroWatch measures when asked and reports 0 until it has a reading: the first is new.
+            _state.update { it.copy(latest = reading, secondsLeft = minOf(it.secondsLeft, RETROWATCH_DONE_SECONDS)) }
+            return
+        }
         val old = stored
         if (old == null) {
             stored = reading
@@ -133,6 +139,8 @@ class LiveMeasurement(
         /** The watch starts within a minute and a half; see [SETTLE_SECONDS] for after that. */
         const val DURATION_SECONDS = 120
         const val SETTLE_SECONDS = 30
+        /** RetroWatch's reading is final: the card closes shortly after it. */
+        const val RETROWATCH_DONE_SECONDS = 3
         const val MEASURE_INTERVAL_MINUTES = 1
         const val REPORT_INTERVAL_SECONDS = 5
         const val AFTER_CONNECT_DELAY_MS = 8_000L

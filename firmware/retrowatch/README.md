@@ -60,6 +60,17 @@ What it does so far (version 27, kept on the watch since 2026-12-18; 11,
   - the **disconnect alert**, when on in the app: "PHONE LOST" and three
     buzzes once the phone has been gone 10 s, outside do not disturb;
   - the **screen-on time** from the app, 5 to 30 s (`2A 01 seconds`).
+- from 29, **heart rate** (`heart.c`, `heart_rate.c`): a heart-rate screen
+  after the face starts a 30 s measurement (lit while it runs, "KEEP
+  STILL"), then shows the result or NO READING; the app's "Measure now"
+  (`38 01 seconds`) starts one too and gets `38 01 seconds bpm 0 0 0` every
+  few seconds (0 until there is a reading; blood pressure and SpO₂ aren't
+  measured). The sensor runs as the stock firmware sets it up, but with its
+  calibration's 12-samples-a-second period, its FIFO on and the LED at full
+  drive; the rate comes by autocorrelation (the pulse is too weak for single
+  beats) over the 30 s, and a pulse that doesn't repeat well enough gives no
+  reading. On a resting wrist it read 70-76 where a hand count gave about 81;
+  a cheap sensor.
 
 What it keeps in RAM only, so a restart loses it: today's steps, the
 weather, the face's colours, messages, alarms and the other schedules. The
@@ -71,7 +82,7 @@ connects.
 | `main.c` | start-up and the main loop |
 | `screens.c` | what's shown: the face, messages, the info screen, alarms and reminders; the inputs |
 | `schedule.c`, `raise.c` | alarms, the move reminder, do not disturb, raise to wake |
-| `heart.c`, `i2c_bus.c` | the heart-rate sensor, driven the stock way; the I2C bus it shares with the accelerometer |
+| `heart.c`, `heart_rate.c`, `i2c_bus.c` | the heart-rate sensor and its measurements; the rate from its samples; the I2C bus it shares with the accelerometer |
 | `face.c` | checks and draws a face file; `face_builtin.c` is the built-in one, generated |
 | `lcd.c` | the display: init tables, rectangles, 1-bit and RGB332 pictures, text |
 | `commands.c` | the phone's commands |
