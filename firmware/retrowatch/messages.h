@@ -7,7 +7,7 @@
 
 #include "tl_common.h"
 
-#define MESSAGE_MAX_TEXT 255
+#define MESSAGE_MAX_TEXT 147  // as the stock firmware: longer ones are cut
 
 typedef struct {
 	u8 type;                          // the app's NotificationType code

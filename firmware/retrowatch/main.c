@@ -20,6 +20,7 @@
 #include "restore.h"
 #include "schedule.h"
 #include "screens.h"
+#include "stack_check.h"
 #include "stack/ble/ble.h"
 #include "update_gate.h"
 #include "version.h"
@@ -84,6 +85,7 @@ static void check_raise(void)
 
 int main(void)
 {
+	stack_check_init();
 	blc_pm_select_internal_32k_crystal();
 	cpu_wakeup_init();
 	clock_init(SYS_CLK_16M_Crystal);

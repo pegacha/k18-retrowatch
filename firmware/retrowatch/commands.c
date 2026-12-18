@@ -11,6 +11,7 @@
 #include "maintenance.h"
 #include "messages.h"
 #include "schedule.h"
+#include "stack_check.h"
 #include "screens.h"
 #include "wall_clock.h"
 #include "weather.h"
@@ -45,7 +46,7 @@ enum opcode {
 	OP_MUSIC_KEY        = 0x33,  // the watch to the phone
 	OP_FACE_COLOURS     = 0x70,  // ours: the face's colours
 	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again
-	OP_MOTION_SAMPLE    = 0x72,  // ours: the accelerometer's latest sample
+	OP_MOTION_SAMPLE    = 0x72,  // ours: the accelerometer's latest sample, and the stack's margin
 };
 
 // OP_FACE_COLOURS: up to this many (index, r, g, b) after the count.
@@ -143,7 +144,8 @@ static void handle_display(const u8 *data, int length)
 	send_packet(packet);
 }
 
-// 72 x y z, each signed 16-bit little-endian, in milli-g.
+// 72 x y z, each signed 16-bit little-endian, in milli-g, then the bytes of
+// stack never used since start-up (16-bit).
 static void reply_motion_sample(void)
 {
 	s16 sample[3];
@@ -153,6 +155,9 @@ static void reply_motion_sample(void)
 		packet[1 + 2 * i] = (u16)sample[i] & 0xFF;
 		packet[2 + 2 * i] = (u16)sample[i] >> 8;
 	}
+	u32 unused = stack_check_unused();
+	packet[7] = unused & 0xFF;
+	packet[8] = unused >> 8;
 	send_packet(packet);
 }
 

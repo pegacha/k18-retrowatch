@@ -33,7 +33,8 @@ What it does so far (version 22, kept on the watch since 2026-12-18; 11,
   (`firmware/common/maintenance.h`);
 - its own update path (below);
 - sleep between Bluetooth events, as the stock firmware does (below);
-- from 24, what the app schedules (`schedule.c`), with the stock firmware's
+- from 25 (24 restarted 30 s in, most likely its stack running into its
+  variables; see the notes below), what the app schedules (`schedule.c`), with the stock firmware's
   vibration patterns:
   - **alarms**: five, on their days or once, with a label (ASCII only):
     the time and label on screen and ten buzzes, as "find my watch", until
@@ -383,7 +384,7 @@ RetroWatch's own:
 | `6D` | prepare an update | `6D error gate erased total`: gate 0 closed, 1 open, 2 erasing, 3 failed |
 | `70` | face colours: `70 n (slot r g b) × n`, up to 4; slot 0 is the background, 1 the main colour | `70 n`; `F0 1` for a bad packet, `F0 2` for a slot the face hasn't got (then nothing changes) |
 | `71` | display (from 20): `71 00` reads the panel; `71 01` also runs the display's whole set-up again (from 22 with the reset pulse) and redraws, once the reply is sent | `71` then 15 bytes: the panel ID (command `04`, 4 bytes) read at start-up, the ID now, the display status (`09`, 5 bytes), the power mode (`0A`, 2 bytes). All `FF` or all `00` means nothing answered |
-| `72` | motion (from 24): the accelerometer's latest sample | `72 x y z`, each signed 16-bit little-endian, in milli-g |
+| `72` | motion (from 25): the accelerometer's latest sample, and the stack's margin | `72 x y z unused`: x, y, z signed 16-bit little-endian in milli-g; then the bytes of stack never touched since start-up, 16-bit (`stack_check.c`) |
 
 ## Building
 
