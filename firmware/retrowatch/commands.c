@@ -10,6 +10,7 @@
 #include "lcd.h"
 #include "maintenance.h"
 #include "messages.h"
+#include "schedule.h"
 #include "screens.h"
 #include "wall_clock.h"
 #include "weather.h"
@@ -23,15 +24,21 @@ enum opcode {
 	OP_USER_INFO        = 0x02,
 	OP_CURRENT_ACTIVITY = 0x03,
 	OP_FIND_WATCH       = 0x04,
+	OP_MOVE_REMINDER    = 0x08,
 	OP_BATTERY          = 0x0B,
 	OP_DEVICE_INFO      = 0x0C,
+	OP_ALARM            = 0x0D,
 	OP_DATA_DAYS        = 0x0F,
 	OP_NOTIFICATION     = 0x12,
 	OP_HOUR_FORMAT      = 0x15,
+	OP_RAISE_TO_WAKE    = 0x1B,
+	OP_ALARM_LABEL      = 0x1C,
 	OP_WEATHER          = 0x1D,
+	OP_DO_NOT_DISTURB   = 0x21,
 	OP_DAY_HISTORY      = 0x24,
 	OP_FACE_COLOURS     = 0x70,  // ours: the face's colours
 	OP_DISPLAY          = 0x71,  // ours: 00 report what the panel answers, 01 set it up again
+	OP_MOTION_SAMPLE    = 0x72,  // ours: the accelerometer's latest sample
 };
 
 // OP_FACE_COLOURS: up to this many (index, r, g, b) after the count.
@@ -124,6 +131,19 @@ static void handle_display(const u8 *data, int length)
 	send_packet(packet);
 }
 
+// 72 x y z, each signed 16-bit little-endian, in milli-g.
+static void reply_motion_sample(void)
+{
+	s16 sample[3];
+	activity_latest_sample(sample);
+	u8 packet[PACKET_SIZE] = {OP_MOTION_SAMPLE};
+	for (int i = 0; i < 3; ++i) {
+		packet[1 + 2 * i] = (u16)sample[i] & 0xFF;
+		packet[2 + 2 * i] = (u16)sample[i] >> 8;
+	}
+	send_packet(packet);
+}
+
 static void send_battery_if_changed(void)
 {
 	bluetooth_set_battery_level(battery_percent());
@@ -165,6 +185,11 @@ void commands_handle(const u8 *data, int length)
 	case OP_USER_INFO:        weather_receive_user_info(data, length); break;
 	case OP_CURRENT_ACTIVITY: reply_current_activity(); break;
 	case OP_FIND_WATCH:       screens_find_watch(length > 1 && data[1] == 1); break;
+	case OP_MOVE_REMINDER:    schedule_set_move(data, length); break;
+	case OP_ALARM:            schedule_set_alarm(data, length); break;
+	case OP_ALARM_LABEL:      schedule_set_alarm_label(data, length); break;
+	case OP_RAISE_TO_WAKE:    schedule_set_raise(data, length); break;
+	case OP_DO_NOT_DISTURB:   schedule_set_quiet(data, length); break;
 	case OP_DEVICE_INFO:      send_packet(device_info); break;
 	case OP_DATA_DAYS:        reply_data_days(); break;
 	case OP_NOTIFICATION:     messages_receive(data, length); break;
@@ -173,6 +198,7 @@ void commands_handle(const u8 *data, int length)
 	case OP_DAY_HISTORY:      reply_day_history(); break;
 	case OP_FACE_COLOURS:     set_face_colours(data, length); break;
 	case OP_DISPLAY:          handle_display(data, length); break;
+	case OP_MOTION_SAMPLE:    reply_motion_sample(); break;
 	default:
 		if (maintenance_handle(data, length)) {
 			break;

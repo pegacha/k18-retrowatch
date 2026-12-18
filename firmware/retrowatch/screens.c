@@ -13,6 +13,7 @@
 #include "messages.h"
 #include "motor.h"
 #include "power.h"
+#include "schedule.h"
 #include "stack/ble/ble.h"
 #include "update_gate.h"
 #include "update_progress.h"
@@ -23,6 +24,7 @@
 
 #define LIT_MS          10000
 #define CHARGING_SHOWN_US 3000000  // the bolt, after being put on the charger
+#define MOVE_SHOWN_US     6000000  // the move reminder
 #define DRAW_EVERY_US   100000
 
 #define BACKGROUND      LCD_BLACK
@@ -70,9 +72,18 @@ static enum screen current;
 static int lit;
 static u32 lit_since;
 static u32 last_draw;
+// Alerts stay until dismissed: "find my watch" until the app or an input
+// stops it, an alarm until an input or the end of its buzzing.
 static int finding;
-static int charging_shown;
-static u32 charging_since;
+static int ringing;
+static int alarm_wanted = -1;  // the slot of an alarm due, from the main loop
+static int move_wanted;
+static int wake_wanted;
+// Overlays show for a set time, then what was showing comes back: the
+// charging bolt and the move reminder.
+static int overlay_shown;
+static u32 overlay_since;
+static u32 overlay_us;
 static int find_wanted;
 static int find_changed;
 static int twelve_hour;
@@ -422,6 +433,8 @@ static void enter_update_mode(void)
 	update_result_shown = 0;
 	update_bar_drawn = -2;
 	finding = 0;
+	ringing = 0;
+	overlay_shown = 0;
 	motor_stop();
 	lcd_clear(BACKGROUND);
 	memset(shown, 0, sizeof shown);
@@ -494,7 +507,7 @@ static void light_up(void)
 
 static void show(enum screen screen)
 {
-	charging_shown = 0;
+	overlay_shown = 0;
 	current = screen;
 	clear_screen();
 	draw_current(1);
@@ -517,21 +530,78 @@ static __attribute__((noinline)) void go_back_or_restart(void)
 	start_reboot();
 }
 
-// Put on the charger: a lightning bolt over the whole screen for 3 s, then
-// what was showing, lit for the rest of the usual time.
-static void show_charging(void)
+static void light_whole_screen(void)
+{
+	lit = 1;
+	lit_since = clock_time();
+	lcd_backlight(1);
+}
+
+static void show_overlay(void (*draw)(void), u32 duration_us)
+{
+	overlay_shown = 1;
+	overlay_since = clock_time();
+	overlay_us = duration_us;
+	lcd_clear(BACKGROUND);
+	memset(shown, 0, sizeof shown);
+	draw();
+	light_whole_screen();
+}
+
+// Put on the charger: a lightning bolt over the whole screen.
+static void draw_charging(void)
 {
 	static const lcd_point_t kBolt[] = {
 		{88, 3}, {108, 3}, {90, 35}, {104, 35}, {62, 78}, {74, 44}, {58, 44},
 	};
-	charging_shown = 1;
-	charging_since = clock_time();
+	lcd_fill_polygon(kBolt, sizeof kBolt / sizeof kBolt[0], ACCENT);
+}
+
+static void draw_move(void)
+{
+	lcd_draw_text(centred(7, 2), 8, "TIME TO", TEXT, BACKGROUND, 2);
+	lcd_draw_text(centred(5, 4), 34, "MOVE!", ACCENT, BACKGROUND, 4);
+}
+
+// The time it rang, large, and its label (or ALARM) under it.
+static void draw_alarm(int slot)
+{
+	wall_time_t now;
+	wall_clock_split(wall_clock_seconds(), &now);
+	char time[6];
+	char *end = add_two_digits(time, now.hour);
+	*end++ = ':';
+	add_two_digits(end, now.minute);
+	lcd_draw_text(centred(5, 4), 6, time, ACCENT, BACKGROUND, 4);
+	const char *label = schedule_alarm_label(slot);
+	int length = strlen(label);
+	if (length == 0) {
+		label = "ALARM";
+		length = 5;
+	}
+	lcd_draw_text(centred(length, 2), 52, label, TEXT, BACKGROUND, 2);
+}
+
+static void start_alarm(int slot)
+{
+	finding = 0;
+	overlay_shown = 0;
+	ringing = 1;
+	motor_pattern(MOTOR_ALARM);
 	lcd_clear(BACKGROUND);
 	memset(shown, 0, sizeof shown);
-	lcd_fill_polygon(kBolt, sizeof kBolt / sizeof kBolt[0], ACCENT);
-	lit = 1;
-	lit_since = charging_since;
-	lcd_backlight(1);
+	draw_alarm(slot);
+	light_whole_screen();
+}
+
+static int quiet_now(void)
+{
+	if (!wall_clock_is_set()) {
+		return 0;
+	}
+	wall_time_t now;
+	wall_clock_split(wall_clock_seconds(), &now);
+	return schedule_quiet(&now);
 }
 
 static void handle_input(enum input_event event)
@@ -540,17 +610,18 @@ static void handle_input(enum input_event event)
 		go_back_or_restart();
 		return;
 	}
-	if (finding) {
+	if (finding || ringing) {
 		finding = 0;
+		ringing = 0;
 		motor_stop();
 		show(current);
 		return;
 	}
 	if (event == INPUT_CHARGER && inputs_charging()) {
-		show_charging();
+		show_overlay(draw_charging, CHARGING_SHOWN_US);
 		return;
 	}
-	if (charging_shown) {
+	if (overlay_shown) {
 		show(current);
 		return;
 	}
@@ -603,12 +674,32 @@ void screens_poll(void)
 	}
 	if (background_changed) {
 		background_changed = 0;
-		if (current == SCREEN_CLOCK && !finding && !charging_shown) {
+		if (current == SCREEN_CLOCK && !finding && !ringing && !overlay_shown) {
 			clear_screen();
 			draw_current(1);
 		}
 	}
-	if (messages_take_new()) {
+	if (wake_wanted) {
+		wake_wanted = 0;
+		if (!lit) {
+			light_up();
+		}
+	}
+	if (alarm_wanted >= 0) {
+		start_alarm(alarm_wanted);
+		alarm_wanted = -1;
+	}
+	if (move_wanted) {
+		move_wanted = 0;
+		// As the stock firmware does it: only while the screen is off.
+		if (!lit && !finding && !ringing) {
+			motor_pattern(MOTOR_MOVE);
+			show_overlay(draw_move, MOVE_SHOWN_US);
+		}
+	}
+	// A message while an alarm rings, or inside the do-not-disturb window,
+	// waits on the message screen without a buzz or a light.
+	if (messages_take_new() && !ringing && !quiet_now()) {
 		finding = 0;
 		message_page = 0;
 		const message_t *message = messages_latest();
@@ -620,16 +711,25 @@ void screens_poll(void)
 		show(SCREEN_MESSAGE);
 	}
 
-	if (charging_shown && clock_time_exceed(charging_since, CHARGING_SHOWN_US)) {
-		charging_shown = 0;
+	if (overlay_shown && clock_time_exceed(overlay_since, overlay_us)) {
+		overlay_shown = 0;
 		clear_screen();
 		draw_current(1);
 	}
-	if (lit && !finding && clock_time_exceed(lit_since, LIT_MS * 1000)) {
+	// An alarm nobody stopped: dark once its buzzing ends, with what was
+	// showing drawn behind it again.
+	if (ringing && !motor_running()) {
+		ringing = 0;
+		lit = 0;
+		lcd_backlight(0);
+		clear_screen();
+		draw_current(1);
+	}
+	if (lit && !finding && !ringing && clock_time_exceed(lit_since, LIT_MS * 1000)) {
 		lit = 0;
 		lcd_backlight(0);
 	}
-	if (lit && !finding && !charging_shown && clock_time_exceed(last_draw, DRAW_EVERY_US)) {
+	if (lit && !finding && !ringing && !overlay_shown && clock_time_exceed(last_draw, DRAW_EVERY_US)) {
 		last_draw = clock_time();
 		draw_current(0);
 	}
@@ -646,7 +746,8 @@ static void update_find(void)
 {
 	find_changed = 0;
 	if (find_wanted) {
-		charging_shown = 0;
+		overlay_shown = 0;
+		ringing = 0;
 		finding = 1;
 		motor_pattern(MOTOR_FIND);
 		clear_screen();
@@ -673,9 +774,27 @@ void screens_set_up_display_again(void)
 	display_setup_wanted = 1;
 }
 
+// Called from the main loop's minute check: shown on the main loop's next
+// pass, unless an update is under way.
+void screens_alarm(int slot)
+{
+	alarm_wanted = slot;
+}
+
+void screens_move_reminder(void)
+{
+	move_wanted = 1;
+}
+
+void screens_wake(void)
+{
+	wake_wanted = 1;
+}
+
 int screens_awake(void)
 {
-	return lit || finding || find_wanted || updating;
+	return lit || finding || ringing || find_wanted || alarm_wanted >= 0 || move_wanted || wake_wanted
+	       || updating;
 }
 
 int screens_face_has_colour(int index)

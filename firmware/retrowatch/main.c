@@ -18,6 +18,7 @@
 #include "motor.h"
 #include "power.h"
 #include "restore.h"
+#include "schedule.h"
 #include "screens.h"
 #include "stack/ble/ble.h"
 #include "update_gate.h"
@@ -37,6 +38,47 @@ static restore_report_t restore_report;
 _attribute_ram_code_ void irq_handler(void)
 {
 	irq_blt_sdk_handler();
+}
+
+// Once a minute, once the app has set the clock: alarms and the move
+// reminder (schedule.h).
+static void check_schedule(void)
+{
+	static u32 last_minute = 0xFFFFFFFF;
+	if (!wall_clock_is_set()) {
+		return;
+	}
+	u32 minute = wall_clock_seconds() / 60;
+	if (minute == last_minute) {
+		return;
+	}
+	int first = last_minute == 0xFFFFFFFF;
+	last_minute = minute;
+	if (first) {
+		return;  // not when the clock is first set, mid-minute
+	}
+	wall_time_t now;
+	wall_clock_split(wall_clock_seconds(), &now);
+	int slot = -1;
+	switch (schedule_minute(&now, activity_steps_today(), &slot)) {
+	case SCHEDULE_ALARM: screens_alarm(slot); break;
+	case SCHEDULE_MOVE:  screens_move_reminder(); break;
+	default:             break;
+	}
+}
+
+// The wrist raised to look: the screen lights if the app has raise to wake
+// on and now is inside its window.
+static void check_raise(void)
+{
+	if (!activity_take_raise() || !wall_clock_is_set()) {
+		return;
+	}
+	wall_time_t now;
+	wall_clock_split(wall_clock_seconds(), &now);
+	if (schedule_raise_allowed(&now)) {
+		screens_wake();
+	}
 }
 
 int main(void)
@@ -59,6 +101,7 @@ int main(void)
 
 	update_gate_init(&restore_report);
 	wall_clock_init();
+	schedule_init();
 	inputs_init();
 	motor_init();
 	screens_init(&restore_report);
@@ -78,6 +121,8 @@ int main(void)
 		wall_clock_poll();
 		battery_poll();
 		activity_poll();
+		check_schedule();
+		check_raise();
 		motor_poll();
 		commands_poll();
 		update_gate_poll();

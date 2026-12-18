@@ -9,6 +9,8 @@
 #define MOTOR_TAP          1, 120, 880     // a message
 #define MOTOR_CALL         6, 200, 2200    // a phone call
 #define MOTOR_FIND         10, 320, 1680   // "find my watch", about 20 s
+#define MOTOR_ALARM        10, 320, 1680   // an alarm (stock screen 34): as "find my watch"
+#define MOTOR_MOVE         3, 320, 1280    // the move reminder (stock screen 39)
 
 void motor_init(void);
 

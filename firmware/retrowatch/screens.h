@@ -22,6 +22,16 @@ void screens_poll(void);
 // 1 while the screen is lit or "find my watch" shows.
 int screens_awake(void);
 
+// An alarm rings: its screen and buzzing until an input stops it or the
+// buzzing ends (schedule.h).
+void screens_alarm(int slot);
+
+// The move reminder: a buzz and its screen for 6 s, only if the screen is off.
+void screens_move_reminder(void);
+
+// Raise to wake: lights the screen, as a press would.
+void screens_wake(void);
+
 // Runs the display's whole set-up again, then redraws: a test for a blank
 // screen (command 71 01).
 void screens_set_up_display_again(void);

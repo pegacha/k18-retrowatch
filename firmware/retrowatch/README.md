@@ -32,16 +32,32 @@ What it does so far (version 22, kept on the watch since 2026-12-18; 11,
 - the stock command channel, and the maintenance commands our images share
   (`firmware/common/maintenance.h`);
 - its own update path (below);
-- sleep between Bluetooth events, as the stock firmware does (below).
+- sleep between Bluetooth events, as the stock firmware does (below);
+- from 24, what the app schedules (`schedule.c`), with the stock firmware's
+  vibration patterns:
+  - **alarms**: five, on their days or once, with a label (ASCII only):
+    the time and label on screen and ten buzzes, as "find my watch", until
+    a press or the touch key;
+  - **the move reminder**: in its window, on its days, fewer than 50 steps
+    in an hour gives three buzzes and "TIME TO MOVE!" for 6 s; like the
+    stock firmware, only while the screen is off;
+  - **do not disturb**: in its window a notification neither buzzes nor
+    lights the screen; it waits on the message screen. Alarms still ring;
+  - **raise to wake** (`raise.c`), in its window: the screen faces
+    sideways for half a second (the arm down), then turns to face up or
+    down within 1.5 s and stays 0.2 s. Lying on a table never counts. Not
+    yet tried on a wrist: `72` reports the accelerometer to tune it.
 
 What it keeps in RAM only, so a restart loses it: today's steps, the
-weather, the face's colours, messages. The app sends the colours and the
-weather again when it connects.
+weather, the face's colours, messages, alarms and the other schedules. The
+app sends the colours, the weather and its settings again when it
+connects.
 
 | File | What |
 |---|---|
 | `main.c` | start-up and the main loop |
-| `screens.c` | what's shown: the face, messages, the info screen; the inputs |
+| `screens.c` | what's shown: the face, messages, the info screen, alarms and reminders; the inputs |
+| `schedule.c`, `raise.c` | alarms, the move reminder, do not disturb, raise to wake |
 | `face.c` | checks and draws a face file; `face_builtin.c` is the built-in one, generated |
 | `lcd.c` | the display: init tables, rectangles, 1-bit and RGB332 pictures, text |
 | `commands.c` | the phone's commands |
@@ -330,7 +346,9 @@ The stock opcodes RetroWatch answers: `01` time sync, `02` user info (only
 byte 16, °C or °F), `03` activity (the time and today's steps; distance,
 calories and sleep stay 0), `04` find the watch, `0C` device info, `0F` data
 days (none), `12` notification, `15` hour format, `1D` weather (the "now"
-packet: temperature and icon), `24` day history (empty). Other stock
+packet: temperature and icon), `24` day history (empty); from 24 `08` move
+reminder, `0D` alarm, `1B` raise to wake, `1C` alarm label, `21` do not
+disturb (no reply to any of them, as on the stock firmware). Other stock
 commands are ignored. Like the stock firmware it sends `0B percent
 charging` on its own: once the phone has switched on the reply channel's
 notifications after connecting, and whenever either changes. The standard
@@ -350,6 +368,7 @@ RetroWatch's own:
 | `6D` | prepare an update | `6D error gate erased total`: gate 0 closed, 1 open, 2 erasing, 3 failed |
 | `70` | face colours: `70 n (slot r g b) × n`, up to 4; slot 0 is the background, 1 the main colour | `70 n`; `F0 1` for a bad packet, `F0 2` for a slot the face hasn't got (then nothing changes) |
 | `71` | display (from 20): `71 00` reads the panel; `71 01` also runs the display's whole set-up again (from 22 with the reset pulse) and redraws, once the reply is sent | `71` then 15 bytes: the panel ID (command `04`, 4 bytes) read at start-up, the ID now, the display status (`09`, 5 bytes), the power mode (`0A`, 2 bytes). All `FF` or all `00` means nothing answered |
+| `72` | motion (from 24): the accelerometer's latest sample | `72 x y z`, each signed 16-bit little-endian, in milli-g |
 
 ## Building
 

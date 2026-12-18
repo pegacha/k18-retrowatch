@@ -5,6 +5,7 @@
 #include "accel.h"
 #include "drivers.h"
 #include "pedometer.h"
+#include "raise.h"
 #include "wall_clock.h"
 
 // The FIFO holds 32 samples, 0.64 s at 50 a second: read well before it's full.
@@ -16,10 +17,13 @@ static u32 steps;
 static u32 counted_day;   // the local day the steps belong to, once the clock is set
 static int day_known;
 static u32 last_read;
+static int raised;
+static accel_sample_t latest;
 
 void activity_init(void)
 {
 	pedometer_reset();
+	raise_reset();
 	accel_init();
 	last_read = clock_time();
 }
@@ -54,6 +58,10 @@ void activity_poll(void)
 		int count = accel_read(samples, READ_CHUNK);
 		for (int i = 0; i < count; ++i) {
 			steps += pedometer_add(samples[i].x, samples[i].y, samples[i].z);
+			raised |= raise_add(samples[i].x, samples[i].y, samples[i].z);
+		}
+		if (count > 0) {
+			latest = samples[count - 1];
 		}
 		if (count < READ_CHUNK) {
 			break;
@@ -64,6 +72,20 @@ void activity_poll(void)
 u32 activity_next_read(void)
 {
 	return last_read + READ_EVERY_MS * 1000 * sys_tick_per_us;
+}
+
+int activity_take_raise(void)
+{
+	int was = raised;
+	raised = 0;
+	return was;
+}
+
+void activity_latest_sample(s16 out[3])
+{
+	out[0] = latest.x;
+	out[1] = latest.y;
+	out[2] = latest.z;
 }
 
 u32 activity_steps_today(void)

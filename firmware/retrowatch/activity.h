@@ -12,6 +12,12 @@ void activity_poll(void);
 
 u32 activity_steps_today(void);
 
+// 1 once after the wrist was raised to look (raise.h), whatever the settings.
+int activity_take_raise(void);
+
+// The latest accelerometer sample, x, y and z in milli-g.
+void activity_latest_sample(s16 out[3]);
+
 // The system tick at which the next accelerometer read is due.
 u32 activity_next_read(void);
 

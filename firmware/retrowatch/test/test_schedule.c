@@ -1,0 +1,170 @@
+// Host test of what the app schedules (schedule.c): the stock packets as the
+// app builds them (android/protocol WatchCommands), alarms on their days and
+// once, labels, the move reminder over an hour, and the do-not-disturb and
+// raise-to-wake windows, over midnight too.
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "schedule.h"
+
+static int failures;
+
+static void check(int ok, const char *what)
+{
+	printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+	if (!ok) {
+		++failures;
+	}
+}
+
+static wall_time_t at(int weekday, int hour, int minute)
+{
+	wall_time_t t = {2026, 12, 18, (u8)weekday, (u8)hour, (u8)minute, 0};
+	return t;
+}
+
+// As WatchCommands.alarm() builds it: slot, type, hour, minute, Sunday to
+// Saturday, once.
+static void set_alarm(int slot, int type, int hour, int minute, const char *days, int once)
+{
+	u8 p[20] = {0x0D, (u8)slot, (u8)type, (u8)hour, (u8)minute};
+	for (int d = 0; d < 7; ++d) {
+		p[5 + d] = days[d] == 'x';
+	}
+	p[12] = (u8)once;
+	schedule_set_alarm(p, sizeof p);
+}
+
+static void set_window(u8 opcode, int on, int sh, int sm, int eh, int em)
+{
+	u8 p[20] = {opcode, (u8)on, (u8)sh, (u8)sm, (u8)eh, (u8)em};
+	if (opcode == 0x21) {
+		schedule_set_quiet(p, sizeof p);
+	} else {
+		schedule_set_raise(p, sizeof p);
+	}
+}
+
+// As WatchCommands.sedentaryReminder() builds it.
+static void set_move(int on, int sh, int sm, int eh, int em, int days)
+{
+	u8 p[20] = {0x08, 8, 7, 0, 0, (u8)sh, (u8)sm, (u8)eh, (u8)em, (u8)on, (u8)days};
+	schedule_set_move(p, sizeof p);
+}
+
+static enum schedule_event minute(int weekday, int hour, int min, u32 steps, int *slot)
+{
+	wall_time_t t = at(weekday, hour, min);
+	return schedule_minute(&t, steps, slot);
+}
+
+static void test_alarms(void)
+{
+	int slot = -1;
+	schedule_init();
+	set_alarm(2, 1, 7, 30, ".xxxxx.", 0);  // weekdays
+	check(minute(5, 7, 29, 0, &slot) == SCHEDULE_NOTHING, "alarm: not a minute early");
+	check(minute(5, 7, 30, 0, &slot) == SCHEDULE_ALARM && slot == 2, "alarm: rings on a weekday at its time");
+	check(minute(6, 7, 30, 0, &slot) == SCHEDULE_NOTHING, "alarm: not on Saturday");
+	check(minute(1, 7, 30, 0, &slot) == SCHEDULE_ALARM, "alarm: again the next Monday");
+
+	set_alarm(2, 0, 7, 30, ".xxxxx.", 0);
+	check(minute(1, 7, 30, 0, &slot) == SCHEDULE_NOTHING, "alarm: type 0 switches it off");
+
+	set_alarm(0, 1, 6, 0, ".......", 1);
+	check(minute(3, 6, 0, 0, &slot) == SCHEDULE_ALARM && slot == 0, "alarm once: rings");
+	check(minute(4, 6, 0, 0, &slot) == SCHEDULE_NOTHING, "alarm once: then it's off");
+
+	set_alarm(4, 1, 25, 0, "xxxxxxx", 0);
+	check(minute(0, 1, 0, 0, &slot) == SCHEDULE_NOTHING, "alarm: an hour of 25 is ignored");
+	set_alarm(5, 1, 8, 0, "xxxxxxx", 0);
+	check(minute(0, 8, 0, 0, &slot) == SCHEDULE_NOTHING, "alarm: slot 5 is ignored");
+}
+
+static void test_labels(void)
+{
+	schedule_init();
+	set_alarm(1, 2, 9, 0, "xxxxxxx", 0);
+	// "Pills é", as Java's UTF-16 with a byte-order mark.
+	u8 p[20] = {0x1C, 1, 0xFE, 0xFF, 0, 'P', 0, 'i', 0, 'l', 0, 'l', 0, 's', 0, ' ', 0, 0xE9};
+	schedule_set_alarm_label(p, sizeof p);
+	check(strcmp(schedule_alarm_label(1), "Pills ?") == 0, "label: ASCII kept, the rest shown as '?'");
+	set_alarm(1, 1, 9, 0, "xxxxxxx", 0);
+	check(schedule_alarm_label(1)[0] == 0, "label: a plain alarm drops it");
+	check(schedule_alarm_label(7)[0] == 0, "label: no such slot gives \"\"");
+}
+
+static void test_move(void)
+{
+	int slot;
+	schedule_init();
+	set_move(1, 9, 0, 17, 0, 0x3E);  // weekdays, 9 to 5
+	enum schedule_event last = SCHEDULE_NOTHING;
+	for (int m = 0; m <= 60; ++m) {
+		last = minute(2, 9 + m / 60, m % 60, 1000 + m / 2, &slot);  // 30 steps in the hour
+	}
+	check(last == SCHEDULE_MOVE, "move: an hour with 30 steps buzzes, at its end");
+	for (int m = 61; m <= 120; ++m) {
+		last = minute(2, 9 + m / 60, m % 60, 1000 + m * 10, &slot);  // 600 steps
+	}
+	check(last == SCHEDULE_NOTHING, "move: an hour of walking doesn't");
+
+	schedule_init();
+	set_move(1, 9, 0, 17, 0, 0x3E);
+	for (int m = 0; m <= 60; ++m) {
+		last = minute(0, 9 + m / 60, m % 60, 0, &slot);
+	}
+	check(last == SCHEDULE_NOTHING, "move: not on Sunday");
+
+	schedule_init();
+	set_move(1, 9, 0, 17, 0, 0x7F);
+	int buzzed = 0;
+	for (int m = 0; m < 180; ++m) {
+		buzzed += minute(3, 15 + m / 60, m % 60, 0, &slot) == SCHEDULE_MOVE;
+	}
+	check(buzzed == 1, "move: at 16:00, then nothing after the window ends at 17:00");
+
+	schedule_init();
+	set_move(1, 9, 0, 17, 0, 0x7F);
+	set_window(0x21, 1, 9, 0, 12, 0);
+	buzzed = 0;
+	for (int m = 0; m <= 60; ++m) {
+		buzzed += minute(3, 9 + m / 60, m % 60, 0, &slot) == SCHEDULE_MOVE;
+	}
+	check(buzzed == 0, "move: quiet during do not disturb");
+}
+
+static void test_windows(void)
+{
+	schedule_init();
+	set_window(0x21, 1, 22, 0, 7, 0);
+	wall_time_t late = at(1, 23, 15), early = at(1, 6, 59), day = at(1, 7, 0);
+	check(schedule_quiet(&late) && schedule_quiet(&early), "quiet: over midnight, both sides");
+	check(!schedule_quiet(&day), "quiet: ends at its end time");
+	set_window(0x21, 0, 22, 0, 7, 0);
+	check(!schedule_quiet(&late), "quiet: off");
+
+	set_window(0x1B, 1, 8, 0, 8, 0);
+	check(schedule_raise_allowed(&late) && schedule_raise_allowed(&day), "raise: equal times mean all day");
+	set_window(0x1B, 1, 8, 0, 20, 0);
+	check(schedule_raise_allowed(&day) == 0 && schedule_raise_allowed(&late) == 0, "raise: only inside 8 to 20");
+	wall_time_t noon = at(1, 12, 0);
+	check(schedule_raise_allowed(&noon), "raise: noon is inside");
+	set_window(0x1B, 1, 8, 61, 20, 0);
+	check(schedule_raise_allowed(&noon), "raise: a bad minute leaves the window as it was");
+}
+
+int main(void)
+{
+	test_alarms();
+	test_labels();
+	test_move();
+	test_windows();
+	if (failures) {
+		printf("test_schedule: %d failed\n", failures);
+		return 1;
+	}
+	printf("test_schedule: all passed\n");
+	return 0;
+}
