@@ -86,6 +86,9 @@ class WatchConnection(
     /** The one scheduled reconnection, if any. */
     private var reconnectJob: Job? = null
 
+    /** Watches for the watch's advertising while autoConnect waits; see [lookFor]. */
+    private val lookout = WatchLookout(context, scope)
+
     /** True from the link coming up until it drops, including while services are being set up. */
     @Volatile
     private var linkUp = false
@@ -147,6 +150,7 @@ class WatchConnection(
         disconnect()
         this.address = address
         openConnection(address, autoConnect = true)
+        lookFor(address)
     }
 
     /**
@@ -168,6 +172,7 @@ class WatchConnection(
 
     /** Ends the current link and any planned reconnection, and reports [newState]. */
     private fun closeLink(newState: ConnectionState) {
+        lookout.stop()
         linkUp = false
         _linkSettings.value = null
         reconnectJob?.cancel()
@@ -409,7 +414,26 @@ class WatchConnection(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay(waitMs)
-            address?.let { openConnection(it, autoConnect = true) }
+            address?.let {
+                openConnection(it, autoConnect = true)
+                lookFor(it)
+            }
+        }
+    }
+
+    /**
+     * While autoConnect waits, which can take minutes, connects directly the moment the watch's
+     * advertising is seen. If that attempt fails, the usual backoff and autoConnect follow.
+     */
+    private fun lookFor(address: String) {
+        lookout.start(address) {
+            if (linkUp || this.address != address) return@start
+            logEvent("Watch seen: connecting directly")
+            reconnectJob?.cancel()
+            reconnectJob = null
+            gatt?.close()
+            gatt = null
+            openConnection(address, autoConnect = false)
         }
     }
 
@@ -424,6 +448,7 @@ class WatchConnection(
             logEvent("Link $stateName (Android status $status)")
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    lookout.stop()
                     linkUp = true
                     _linkSettings.value = null
                     _state.value = ConnectionState.CONNECTING
