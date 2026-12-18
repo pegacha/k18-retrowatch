@@ -177,15 +177,7 @@ class WatchConnection(
         _linkSettings.value = null
         reconnectJob?.cancel()
         reconnectJob = null
-        gatt?.let { link ->
-            // Fails if the Bluetooth service has already stopped; the link is gone then anyway.
-            try {
-                link.disconnect()
-                link.close()
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Closing the link failed", e)
-            }
-        }
+        gatt?.let { shutDown(it) }
         gatt = null
         pendingOperation?.complete(null)
         _state.value = newState
@@ -429,11 +421,31 @@ class WatchConnection(
         lookout.start(address) {
             if (linkUp || this.address != address) return@start
             logEvent("Watch seen: connecting directly")
+            // It's in range now, so failures while it was away say nothing about this attempt.
+            failedAttempts = 0
             reconnectJob?.cancel()
-            reconnectJob = null
-            gatt?.close()
+            val waiting = gatt
             gatt = null
-            openConnection(address, autoConnect = false)
+            waiting?.let { shutDown(it) }
+            // Connecting straight after closing the waiting request fails with status 133 while
+            // Android is still tearing that request down, so it gets a moment first.
+            reconnectJob = scope.launch {
+                delay(SETTLE_AFTER_CLOSE_MS)
+                if (!linkUp && this@WatchConnection.address == address) {
+                    openConnection(address, autoConnect = false)
+                }
+            }
+        }
+    }
+
+    /** Ends and releases one connection object. */
+    private fun shutDown(link: BluetoothGatt) {
+        // Fails if the Bluetooth service has already stopped; the link is gone then anyway.
+        try {
+            link.disconnect()
+            link.close()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Closing the link failed", e)
         }
     }
 
@@ -605,5 +617,6 @@ class WatchConnection(
         private const val RETRY_DELAY_MS = 15L
         private const val FIRST_RETRY_DELAY_MS = 1_000L
         private const val MAX_RETRY_DELAY_MS = 30_000L
+        private const val SETTLE_AFTER_CLOSE_MS = 600L
     }
 }
